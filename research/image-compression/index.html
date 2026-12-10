@@ -1,0 +1,1163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bit-planes and SVD image compression</title>
+<meta name="claude:search" content="An interactive, Distill-style article about compressing grayscale images two ways: Gray-code bit-plane coding with run-length and Huffman coding (lossless), and SVD low-rank approximation (lossy). Readers toggle Gray code on real bit-planes, scan runs row by row, drag a rank slider and compare real file sizes with PNG and JPEG; every figure runs a JavaScript port of the MATLAB program in the browser. Also an explorable explanation or course project write-up.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* VOICE: a calm research article you can play with, first person, plain words.
+   IDEA: a Distill journal page; every figure is a small working instrument running my own code.
+   PICTURE: the real test image rebuilt from k singular layers, with a meter of the real file sizes.
+   COLOUR and TYPE: white page, near-black ink; blue = the better version of my method, orange = the naive version, magenta = standard codecs. Newsreader text, Instrument Sans for figure labels.
+   LAYOUT: 680px reading column, wide figures to 1080px, margin notes in the right gutter on wide screens. */
+:root{color-scheme:light;--bg:#ffffff;--ink:#1b1b1d;--muted:#66666c;--rule:#e6e6e8;--panel:#f5f5f3;--c1:#2459d6;--c2:#e4610f;--pt:#c0186a;--ok:#1d7a46}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#141416;--ink:#ebe9e4;--muted:#9a99a0;--rule:#2b2b30;--panel:#1c1c20;--c1:#6d9bff;--c2:#ff8c47;--pt:#ff5ca8;--ok:#5fcf8f}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141416;--ink:#ebe9e4;--muted:#9a99a0;--rule:#2b2b30;--panel:#1c1c20;--c1:#6d9bff;--c2:#ff8c47;--pt:#ff5ca8;--ok:#5fcf8f}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.62 Newsreader,Georgia,serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+main>*{max-width:680px;margin-inline:auto;padding-inline:20px}
+main>.wide{max-width:1080px}
+h1,h2,h3{font-weight:500;text-wrap:balance;line-height:1.12}
+h2{font-size:32px;margin:72px auto 14px;padding-top:28px;border-top:1px solid var(--rule)}
+h3{font-size:22px;margin:36px auto 8px}
+p{margin:0 auto 18px}
+a{color:inherit;text-decoration-color:var(--muted);text-underline-offset:3px}
+.ui,figcaption,.note,button,.chip,table{font-family:"Instrument Sans",system-ui,sans-serif}
+figcaption{font-size:14px;line-height:1.5;color:var(--muted);margin-top:10px}
+figcaption b{color:var(--ink);font-weight:600}
+figure{margin:28px auto 34px}
+.c1{color:var(--c1)}.c2{color:var(--c2)}.cp{color:var(--pt)}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px}
+p code,li code,td code{background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--panel);padding:16px 18px;border-radius:8px;overflow-x:auto;line-height:1.5;margin:10px 0 0}
+details{margin:0 auto 24px}
+summary{cursor:pointer;font:500 14px "Instrument Sans",sans-serif;color:var(--muted);padding:6px 0}
+summary:hover{color:var(--ink)}
+button,.chip{font-size:14px;font-weight:500;min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--muted)}
+button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+button:focus-visible,input:focus-visible,summary:focus-visible,label.chip:focus-within{outline:2px solid var(--c1);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--c1);height:28px}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;font:14px "Instrument Sans",sans-serif;margin-top:12px}
+.ctrl label{display:flex;gap:10px;align-items:center;flex:1 1 220px}
+.ctrl output{font-variant-numeric:tabular-nums;min-width:4.5em;font-weight:600}
+.btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.read{font:14px/1.5 "Instrument Sans",sans-serif;background:var(--panel);border-radius:8px;padding:10px 14px;margin-top:10px;font-variant-numeric:tabular-nums}
+.hint{font-style:italic;color:var(--muted);font-size:16px}
+.fig{position:relative;background:var(--panel);border-radius:10px;overflow:hidden}
+.fig>canvas,.fig>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+canvas.px{display:block;width:100%;height:auto;image-rendering:pixelated;background:var(--panel);border-radius:4px}
+svg text{font:13px "Instrument Sans",sans-serif;fill:var(--muted);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.note{font-size:13.5px;line-height:1.5;color:var(--muted);border-left:2px solid var(--rule);padding-left:12px;margin:0 0 18px}
+@media(min-width:1180px){main>.note{float:right;clear:right;width:230px;margin:4px calc((100% - 680px) / 2 - 250px) 18px 0;padding-inline:12px 0}}
+.tex{overflow-x:auto}
+.katex-display{margin:14px 0 20px;overflow-x:auto;overflow-y:hidden;padding:2px 0}
+table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:600;border-bottom:1px solid var(--ink);padding:8px 10px 6px}
+td{border-bottom:1px solid var(--rule);padding:8px 10px}
+td.n,th.n{text-align:right;white-space:nowrap}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){body{font-size:17px}h2{font-size:27px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td.n{text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--muted)}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+.top{padding-top:clamp(36px,7vw,84px)}
+.kicker{font:500 14px "Instrument Sans",sans-serif;color:var(--muted);margin-bottom:14px}
+h1{font-size:clamp(36px,6vw,54px);line-height:1.04;margin:0 0 16px;letter-spacing:-.01em}
+.sub{font-size:21px;line-height:1.45;color:var(--muted);margin:0 0 28px;max-width:640px}
+.hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(18px,3vw,36px);align-items:start;background:var(--panel);border-radius:10px;padding:clamp(14px,2vw,22px)}
+.hero .busy{position:absolute;inset:0;display:grid;place-items:center;font:14px "Instrument Sans",sans-serif;color:var(--muted);background:color-mix(in srgb,var(--panel) 75%,transparent)}
+.big{font:500 clamp(36px,4.6vw,50px)/1 Newsreader,Georgia,serif;margin:2px 0 4px}
+.big small{font:15px "Instrument Sans",sans-serif;color:var(--muted);margin-left:8px}
+.meter{display:grid;grid-template-columns:6.6em minmax(0,1fr) auto;gap:7px 10px;align-items:center;font:14px "Instrument Sans",sans-serif;margin:14px 0 4px}
+.meter .bar{height:14px;border-radius:3px}.meter .v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px;font:13px "Instrument Sans",sans-serif;color:var(--muted)}
+.stats b{display:block;color:var(--ink);font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}}
+.byline{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px 24px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:16px 20px;margin-top:34px;font:14px/1.45 "Instrument Sans",sans-serif}
+.byline div span{display:block;color:var(--muted);font-size:12.5px;margin-bottom:2px}
+.toc{font:15px/1.9 "Instrument Sans",sans-serif;margin-top:28px}
+.toc ol{margin:6px 0 0;padding-left:22px}
+.toc a{text-decoration:none}.toc a:hover{text-decoration:underline}
+</style>
+<header class="top">
+  <div class="kicker">Image Processing · ELTE Faculty of Informatics · Project write-up</div>
+  <h1>Gray code saves 10% on bit-planes, and SVD never beats JPEG</h1>
+  <p class="sub">I built two image compressors from scratch in MATLAB: a lossless one from Gray code, bit-planes, run-lengths and Huffman codes, and a lossy one from the singular value decomposition. Then I counted every byte of the files they write and put them next to PNG and JPEG. Every figure here runs my code in your browser.</p>
+</header>
+<figure class="wide" id="hero">
+  <div class="hero">
+    <div style="position:relative"><canvas class="px" id="heroCv" width="256" height="256" aria-label="The test image rebuilt from k singular layers"></canvas><div class="busy" id="busy">Computing the SVD…</div></div>
+    <div>
+      <p class="hint" style="margin:0 0 4px">Drag the slider. Try another image.</p>
+      <p class="big" id="hK">k = 38</p>
+      <input type="range" id="kSlider" min="1" max="256" value="38" aria-label="Rank k">
+      <div class="btns ui" style="font-size:14px"><span style="color:var(--muted)">Quality</span><span class="btns" id="presets"></span></div>
+      <div class="meter" id="meter"></div>
+      <div class="stats" id="hStats"></div>
+      <div class="btns" style="margin-top:14px" id="imgPick"></div>
+      <label class="chip" style="display:inline-flex;align-items:center;position:relative;margin-top:8px">Use my own image…<input type="file" id="upload" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px"></label>
+    </div>
+  </div>
+  <figcaption><b>The lossy result.</b> The image rebuilt from its first k singular layers, and the size of the file that stores it. <span class="c1">Blue</span> is my file with 8-bit factors, <span class="c2">orange</span> the naive file with 64-bit doubles; a bar turns <span class="cp">magenta</span> when the “compressed” file is bigger than the image.</figcaption>
+</figure>
+<div class="byline">
+  <div><span>Author</span>Mohamed El Fellahi</div>
+  <div><span>Course</span>Image Processing, ELTE</div>
+  <div><span>Tools</span>MATLAB, Image Processing Toolbox (<code>svd</code>, <code>psnr</code>, <code>ssim</code>)</div>
+  <div><span>Published</span>December 2026</div>
+</div>
+<nav class="toc" aria-label="Contents">
+  <b>Contents</b>
+  <ol>
+    <li><a href="#idea">The idea: two ways to send a picture</a></li>
+    <li><a href="#gray">Gray code: neighbours differ in one bit</a></li>
+    <li><a href="#planes">Bit-planes: eight black-and-white pictures</a></li>
+    <li><a href="#runs">Run-length coding: count, don't list</a></li>
+    <li><a href="#huffman">Huffman coding: short codes for common runs</a></li>
+    <li><a href="#file">The file, and how much Gray code saves</a></li>
+    <li><a href="#svd">SVD: an image as a sum of layers</a></li>
+    <li><a href="#rank">Choosing k: the 90% energy trap</a></li>
+    <li><a href="#bytes">Counting bytes, not numbers</a></li>
+    <li><a href="#jpeg">Why JPEG still wins</a></li>
+    <li><a href="#results">Results, a failure, and what I learned</a></li>
+    <li><a href="#code">Code map: which function does what</a></li>
+  </ol>
+</nav>
+
+<style>
+.pipe{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:6px}
+.pipe a{display:block;text-decoration:none;background:var(--panel);border-radius:8px;padding:10px 10px 12px;font:13px/1.35 "Instrument Sans",sans-serif;border-top:3px solid var(--rule)}
+.pipe a:hover{border-top-color:var(--ink)}
+.pipe b{display:block;font-size:14px;margin-bottom:3px}
+.pipe span{color:var(--muted)}
+.pipe .ll{border-top-color:var(--c1)}.pipe .ly{border-top-color:var(--c2)}
+.pipe .lab{grid-column:1/-1;font:600 13px "Instrument Sans",sans-serif;color:var(--muted);margin-top:8px}
+@media(max-width:760px){.pipe{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<h2 id="idea">The idea: two ways to send a picture</h2>
+<p>Imagine describing a photo to a friend over the phone. You could read out every pixel, all 65,536 numbers. Or you could notice patterns: “the next 40 pixels are all the same grey”. That is <b>lossless</b> compression. Your friend gets back exactly the same picture, only the description is shorter.</p>
+<p>Or you could say “a man with a camera on a tripod, grass below, sky above”, and your friend paints something close. That is <b>lossy</b> compression. Much shorter, but not exactly the original.</p>
+<p>My project builds one of each. Both end in a real file that I can measure in bytes.</p>
+<p class="note">Colour key used in every figure: <span class="c1">blue</span> is the better version of my method, <span class="c2">orange</span> the naive version, <span class="cp">magenta</span> the standard codecs PNG and JPEG.</p>
+<figure class="wide" style="margin-top:20px">
+  <div class="pipe" role="list">
+    <div class="lab">Lossless</div>
+    <a class="ll" href="#gray"><b>1 · Gray code</b><span>relabel the 256 grey levels</span></a>
+    <a class="ll" href="#planes"><b>2 · Bit-planes</b><span>split into 8 binary images</span></a>
+    <a class="ll" href="#runs"><b>3 · Runs</b><span>store run lengths</span></a>
+    <a class="ll" href="#huffman"><b>4 · Huffman</b><span>short codes for common runs</span></a>
+    <a class="ll" href="#file"><b>5 · File</b><span>chunks with checksums</span></a>
+    <div class="lab">Lossy</div>
+    <a class="ly" href="#svd"><b>1 · SVD</b><span>image as rank-1 layers</span></a>
+    <a class="ly" href="#rank"><b>2 · Choose k</b><span>reach a quality target</span></a>
+    <a class="ly" href="#bytes"><b>3 · Quantize</b><span>8-bit factors</span></a>
+    <a class="ly" href="#bytes"><b>4 · File</b><span>same container</span></a>
+    <a class="ly" href="#jpeg"><b>5 · Compare</b><span>against JPEG</span></a>
+  </div>
+  <figcaption>Click a stage to jump to it. Decoding runs every stage backwards.</figcaption>
+</figure>
+
+<style>
+.bitgrid{display:grid;grid-template-columns:4.6em repeat(8,minmax(0,1fr)) 3.6em;gap:3px;font:13px "Instrument Sans",sans-serif;align-items:center;max-width:600px}
+.bitgrid .c{aspect-ratio:1;border-radius:3px;display:grid;place-items:center;font-variant-numeric:tabular-nums}
+.bitgrid .one{background:var(--ink);color:var(--bg)}.bitgrid .zero{background:var(--panel);color:var(--muted)}
+.bitgrid .h{color:var(--muted);text-align:center}.bitgrid .r{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+<h2 id="gray">Gray code: neighbours differ in one bit</h2>
+<p>A grey pixel is a number x from 0 to 255, stored with 8 bits. In normal binary, neighbouring numbers can differ in many bits: 127 is 01111111 and 128 is 10000000, so all eight bits flip. In a smooth area, where neighbouring pixels have close values, that creates a lot of useless change.</p>
+<p>Gray code relabels the numbers so that neighbours always differ in exactly one bit. The rule is one line. ⊕ is XOR (1 where the two bits differ) and ≫ is a shift to the right:</p>
+<div class="tex">$$g = x \oplus (x \gg 1), \qquad x = g \oplus (g \gg 1) \oplus (g \gg 2) \oplus \dots$$</div>
+<p class="note">Gray code compresses nothing on its own. It is a one-to-one relabelling of the same 256 values. It only makes the bits calmer, so the next steps have less to describe.</p>
+<p class="hint">Switch between binary and Gray code. Watch the jump from 127 to 128.</p>
+<figure>
+  <div class="btns" id="rowMode"></div>
+  <div class="scroll" style="margin-top:12px"><div class="bitgrid" id="bitgrid"></div></div>
+  <div class="read" id="bitread"></div>
+  <figcaption><b>Eight neighbouring pixels from a smooth area.</b> Each column is a pixel and each row is one bit of it, most significant first. The right column counts runs: stretches of equal bits.</figcaption>
+</figure>
+<details><summary>Show the code: gray_encode, gray_decode</summary><pre><code data-src="code-gray"></code></pre></details>
+
+<style>
+.planes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.planes figure{margin:0}.planes figcaption{font-size:12.5px;margin-top:5px;line-height:1.35}
+.planes.layers{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(min-width:900px){.planes{grid-template-columns:repeat(8,minmax(0,1fr))}.planes.layers{grid-template-columns:repeat(6,minmax(0,1fr))}}
+</style>
+<h2 id="planes">Bit-planes: eight black-and-white pictures</h2>
+<p>Now take bit number b of every pixel. That gives a binary image P<sub>b</sub>, called a bit-plane. Plane 8 holds the most significant bit, plane 1 the least. The image is just the weighted sum of its planes, so splitting and merging lose nothing:</p>
+<div class="tex">$$X = \sum_{b=1}^{8} 2^{\,b-1} P_b$$</div>
+<p>How compressible is a plane? If a share p of its pixels are 1, and pixels were independent, no coder could use fewer bits per pixel than the entropy H. A plane that is half ones, scattered at random, has H = 1 and cannot be compressed at all:</p>
+<div class="tex">$$H(p) = -p\log_2 p \;-\; (1-p)\log_2 (1-p)$$</div>
+<p class="hint">Switch between binary and Gray-coded planes. Compare plane 7.</p>
+<figure class="wide">
+  <div class="btns" id="planeMode"></div>
+  <div class="planes" id="planeGrid" style="margin-top:12px"></div>
+  <figcaption id="planesCap"><b>The 8 bit-planes, most significant first.</b> Under each: its entropy H, its number of runs in row order, and the coder my program picked for it.</figcaption>
+</figure>
+<p>The top planes look like a stencil of the picture. The bottom ones look like noise. That is not a bug: the lowest bits change with every tiny fluctuation in brightness.</p>
+<details><summary>Show the code: to_bitplanes, from_bitplanes, binary_entropy</summary><pre><code data-src="code-planes"></code></pre></details>
+
+<h2 id="runs">Run-length coding: count, don't list</h2>
+<p>A row of a bit-plane only has two values, and they alternate. So instead of storing the bits, I store the first bit and the length of each run. The row 0 0 0 0 0 1 1 1 becomes “starts with 0, runs 5, 3”. The decoder writes five 0s, then three 1s.</p>
+<p class="note">Run lengths are stored as varints: 7 bits per byte, and the top bit says “another byte follows”. A run of up to 127 takes one byte, and no run, however long, can overflow.</p>
+<p class="hint">Pick a plane and move through the rows. Each change of colour starts a new run.</p>
+<figure class="wide">
+  <div class="btns" id="runPlane"></div>
+  <div class="ctrl"><label>Row <input type="range" id="runRow" min="0" max="255" value="128"><output id="runRowOut">128</output></label></div>
+  <div class="fig" style="height:84px;margin-top:10px"><canvas id="runCv"></canvas></div>
+  <div class="read" id="runRead"></div>
+  <figcaption><b>One row of one plane, drawn as a strip.</b> My program scans the whole plane row after row as one long sequence, so runs can continue across rows.</figcaption>
+</figure>
+<details><summary>Show the code: rle_encode, rle_decode, varint_encode</summary><pre><code data-src="code-rle"></code></pre></details>
+
+<h2 id="huffman">Huffman coding: short codes for common runs</h2>
+<p>Some run lengths are very common (1, 2, 3) and some are rare (300). Huffman coding gives common symbols short codes and rare symbols long ones. It builds a tree by repeatedly merging the two least frequent symbols; a symbol's code is its path from the root.</p>
+<p>Two facts make it trustworthy. The code lengths ℓ<sub>i</sub> fill the tree exactly (the Kraft equality), and the average length ℓ̄ is within one bit of the entropy H of the run lengths:</p>
+<div class="tex">$$\sum_i 2^{-\ell_i} = 1, \qquad H \le \bar{\ell} < H + 1$$</div>
+<p class="note">I store only the code lengths, not the codes. Both sides build the same “canonical” codes from the lengths: sorted by length, each code is the previous one plus one.</p>
+<p class="hint">Pick a plane. Common run lengths get the shortest codes.</p>
+<figure>
+  <div class="btns" id="huffPlane"></div>
+  <div class="scroll" style="margin-top:12px"><table id="huffTable"></table></div>
+  <div class="read" id="huffRead"></div>
+</figure>
+<details><summary>Show the code: huffman_lengths, canonical_codes</summary><pre><code data-src="code-huff"></code></pre></details>
+
+<style>
+.bars{display:grid;grid-template-columns:4.4em minmax(0,1fr) 4.6em;gap:4px 10px;align-items:center;font:13.5px "Instrument Sans",sans-serif}
+.bars .t{height:11px;border-radius:2px}.bars .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.bars .l{color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font:14px "Instrument Sans",sans-serif;color:var(--muted);margin:0 0 10px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+</style>
+<h2 id="file">The file, and how much Gray code saves</h2>
+<p>For each plane my program tries three coders and keeps the smallest: the raw bits, the run lengths as varints, or the run lengths through Huffman. A one-byte flag in front says which. So a noisy plane is never stored in more than its raw size plus one byte.</p>
+<p>Then everything goes into a real file. It starts with an 8-byte magic number, like PNG, followed by chunks: <code>HEAD</code>, eight <code>PLAN</code> chunks, and <code>IEND</code>. Each chunk carries a CRC-32 checksum, so a single flipped bit makes the file fail to load instead of decoding into a wrong picture.</p>
+<p class="note">Every ratio in this article is original bytes divided by the size of the complete file, headers and checksums included.</p>
+<figure>
+  <div class="legend"><span><i style="background:var(--c2)"></i>Plain binary planes</span><span><i style="background:var(--c1)"></i>Gray-coded planes</span></div>
+  <div class="bars" id="llBars"></div>
+  <div class="scroll" style="margin-top:16px"><table id="llTable"></table></div>
+  <figcaption id="llCap"></figcaption>
+</figure>
+<details><summary>Show the code: encode_plane, and the chunk writer in serialize_compressed</summary><pre><code data-src="code-file"></code></pre></details>
+
+<h2 id="svd">SVD: an image as a sum of layers</h2>
+<p>The lossy method stops thinking about pixels and treats the image as a matrix X with M rows and N columns. The singular value decomposition writes any matrix as a sum of simple layers. Each layer is a column pattern u<sub>i</sub> times a row pattern v<sub>i</sub>, scaled by a singular value σ<sub>i</sub>, and the layers are sorted from most to least important:</p>
+<div class="tex">$$X = \sum_{i=1}^{r} \sigma_i\, u_i v_i^{\top}, \qquad \sigma_1 \ge \sigma_2 \ge \dots \ge 0$$</div>
+<p>If I keep only the first k layers, the Eckart–Young theorem says no matrix of rank k is closer to X in squared error. The error is exactly the singular values I threw away:</p>
+<div class="tex">$$X_k = \sum_{i=1}^{k} \sigma_i\, u_i v_i^{\top}, \qquad \lVert X - X_k \rVert_F^2 = \sum_{i>k} \sigma_i^2$$</div>
+<p class="note">A rank-1 layer is an outer product, like a separable filter kernel: one column times one row. That is why low ranks look like a plaid of horizontal and vertical stripes.</p>
+<figure class="wide">
+  <div class="planes layers" id="layers"></div>
+  <figcaption><b>Partial sums X<sub>k</sub>.</b> The first layer is a blurred cross of row and column averages. Detail arrives slowly.</figcaption>
+</figure>
+<figure class="wide">
+  <div class="fig" id="decay" style="height:300px"></div>
+  <figcaption id="decayCap"></figcaption>
+</figure>
+<details><summary>Show the code: svd_compress</summary><pre><code data-src="code-svd"></code></pre></details>
+
+<h2 id="rank">Choosing k: the 90% energy trap</h2>
+<p>The task asks for a quality target, such as 90% or 80%. So I need a rule that turns a percentage into a rank k. Most tutorials use the energy: the share of the squared singular values that is kept. It matches the squared error above.</p>
+<p>The problem: σ<sub>1</sub> mostly describes the average brightness, and squaring it lets it dominate everything else.</p>
+<p class="hint">Compare the two curves at the dashed 90% line.</p>
+<figure class="wide">
+  <div class="fig" id="trap" style="height:320px"></div>
+  <figcaption><b>Share kept against rank</b>, for the energy Σσ<sub>i</sub><sup>2</sup> (<span class="c2">orange</span>) and for the plain sum Σσ<sub>i</sub> (<span class="c1">blue</span>).</figcaption>
+</figure>
+<div class="scroll"><table id="trapTable"></table></div>
+<p id="trapText" style="margin-top:18px"></p>
+<p class="note">Choosing the measure is a definition, not a law. That is why my program also reports PSNR and SSIM next to every k.</p>
+<details><summary>Show the code: choose_rank</summary><pre><code data-src="code-rank"></code></pre></details>
+
+<h2 id="bytes">Counting bytes, not numbers</h2>
+<p>A rank-k approximation stores k columns of U, k columns of V and k singular values: k(M + N + 1) numbers instead of M·N pixels. Many demos stop there. But a pixel takes 1 byte and a MATLAB double takes 8, so for b bytes per stored number the file is only smaller than the image while</p>
+<div class="tex">$$k \;<\; \frac{MN}{b\,(M+N+1)}$$</div>
+<figure class="wide">
+  <div class="fig" id="store" style="height:320px"></div>
+  <figcaption id="storeCap"></figcaption>
+</figure>
+<p>My fix is the same divide-and-round step JPEG uses. Each column of U and V is divided by its own scale, max|column| / 127, rounded, and stored as an 8-bit integer. The rounding error per entry is at most half a step, and on the slider at the top it costs well under a decibel.</p>
+<details><summary>Show the code: svd_compress_rank, svd_restore</summary><pre><code data-src="code-quant"></code></pre></details>
+
+<h2 id="jpeg">Why JPEG still wins</h2>
+<p>The fair test is quality against real bytes. I measure quality with PSNR, the peak signal-to-noise ratio, in decibels; higher is better, and around 30 dB an image starts to look fine.</p>
+<div class="tex">$$\text{PSNR} = 10 \log_{10} \frac{255^2}{\text{MSE}}$$</div>
+<figure class="wide">
+  <div class="fig" id="rq" style="height:340px"></div>
+  <figcaption id="rqCap"></figcaption>
+</figure>
+<p>The SVD basis is the best possible one for this image. But it is different for every image, so it has to travel inside the file: k(M + N) numbers. JPEG's 8×8 cosine basis is fixed and every decoder already knows it, so it costs nothing, and it adapts block by block to local detail. Optimal in theory and competitive in practice are not the same thing. A December 2025 study comparing truncated SVD with JPEG, JPEG 2000 and WebP reached the same conclusion <a href="#r1">[1]</a>.</p>
+
+<h2 id="results">Results, a failure, and what I learned</h2>
+<p>Here are all four test images. The numbers are computed by the same code as the figures above, so they are exactly the file sizes my format produces at this size.</p>
+<div class="scroll wide"><table class="stack" id="allTable"></table></div>
+<p class="note" style="margin-top:14px">These are 256-pixel versions, so the SVD can run in a browser. The MATLAB program works on any size.</p>
+<h3>The failure: noise</h3>
+<p id="failText">Uniform noise is the honest failure case. Every bit-plane has entropy close to 1, so my program stores every plane raw and the file ends up slightly bigger than the image, because of the headers. The SVD has no fast-dropping singular values to exploit either. Neither method can compress what has no structure, and neither can any other lossless coder.</p>
+<h3>How it compares with real codecs</h3>
+<p>Every building block I used survives in modern formats. What they add is prediction: guess each pixel from its neighbours and code only the surprise.</p>
+<div class="scroll"><table class="stack">
+  <thead><tr><th>Codec</th><th>How it works</th><th>Shared with my project</th></tr></thead>
+  <tbody>
+  <tr><td data-l="Codec">PNG</td><td data-l="How">Per-row prediction filters, then DEFLATE (LZ77 + Huffman)</td><td data-l="Shared">Huffman coding</td></tr>
+  <tr><td data-l="Codec">JBIG</td><td data-l="How">Context-adaptive arithmetic coding of binary images; grey images sent as Gray-coded bit-planes</td><td data-l="Shared">Gray code and bit-planes, with a far better coder</td></tr>
+  <tr><td data-l="Codec">JPEG-LS</td><td data-l="How">Median edge predictor, context modelling, Golomb–Rice codes, a run mode for flat areas</td><td data-l="Shared">Run lengths, prefix codes</td></tr>
+  <tr><td data-l="Codec">JPEG 2000</td><td data-l="How">Wavelet transform, then each block coded plane by plane, most significant first</td><td data-l="Shared">Bit-plane coding</td></tr>
+  <tr><td data-l="Codec">JPEG</td><td data-l="How">8×8 DCT, quantization, zig-zag scan, run-length + Huffman</td><td data-l="Shared">Divide-and-round quantization; runs then Huffman</td></tr>
+  <tr><td data-l="Codec">Learned codecs</td><td data-l="How">Neural networks predict probabilities, then arithmetic coding</td><td data-l="Shared">Some code bit-planes from the top down <a href="#r4">[4]</a></td></tr>
+  </tbody></table></div>
+<h3>What I learned</h3>
+<ul>
+  <li>Every lossless step must be a bijection I can test. I wrote each encoder next to its decoder and checked decode(encode(x)) = x; 21 automatic tests cover every pair.</li>
+  <li>Gray code helps, but less than I expected: it calms the middle planes, while the bottom planes stay noise whatever the code.</li>
+  <li>“Optimal” needs a “for what”. SVD is optimal for squared error at a fixed rank, not for bytes, and not for the eye.</li>
+  <li>Count what you store. The same rank looks like 3:1 compression or a file twice the image's size, depending on whether you count numbers or bytes.</li>
+  <li>The closest classical pipeline I found used Gray code without testing it against plain binary <a href="#r3">[3]</a>. Measuring it plane by plane, in a real file, is the most original part of this project.</li>
+</ul>
+
+<h2 id="code">Code map: which function does what</h2>
+<p>Run it in MATLAB from the <code>matlab</code> folder with two commands:</p>
+<pre><code>run_tests     % 21 automatic checks, prints PASS or FAIL
+main_demo     % every experiment; tables and figures go to results/</code></pre>
+<div class="scroll" style="margin-top:20px"><table class="stack">
+  <thead><tr><th>Step</th><th>MATLAB function</th><th>Section</th></tr></thead>
+  <tbody>
+  <tr><td data-l="Step">Gray code</td><td data-l="Function"><code>gray_encode</code>, <code>gray_decode</code></td><td data-l="Section"><a href="#gray">Gray code</a></td></tr>
+  <tr><td data-l="Step">Bit-planes, entropy</td><td data-l="Function"><code>to_bitplanes</code>, <code>from_bitplanes</code>, <code>binary_entropy</code></td><td data-l="Section"><a href="#planes">Bit-planes</a></td></tr>
+  <tr><td data-l="Step">Scan order</td><td data-l="Function"><code>scan_plane</code>, <code>unscan_plane</code></td><td data-l="Section"><a href="#runs">Runs</a></td></tr>
+  <tr><td data-l="Step">Run-length coding</td><td data-l="Function"><code>rle_encode</code>, <code>rle_decode</code>, <code>varint_encode</code></td><td data-l="Section"><a href="#runs">Runs</a></td></tr>
+  <tr><td data-l="Step">Huffman coding</td><td data-l="Function"><code>huffman_lengths</code>, <code>canonical_codes</code>, <code>huffman_encode</code>, <code>huffman_decode</code></td><td data-l="Section"><a href="#huffman">Huffman</a></td></tr>
+  <tr><td data-l="Step">Best coder per plane</td><td data-l="Function"><code>encode_plane</code>, <code>decode_plane</code></td><td data-l="Section"><a href="#file">File</a></td></tr>
+  <tr><td data-l="Step">Lossless, start to end</td><td data-l="Function"><code>lossless_compress</code>, <code>lossless_restore</code></td><td data-l="Section"><a href="#file">File</a></td></tr>
+  <tr><td data-l="Step">SVD and rank</td><td data-l="Function"><code>svd_compress</code>, <code>choose_rank</code></td><td data-l="Section"><a href="#svd">SVD</a>, <a href="#rank">Choosing k</a></td></tr>
+  <tr><td data-l="Step">8-bit factors, restore</td><td data-l="Function"><code>svd_compress_rank</code>, <code>svd_restore</code></td><td data-l="Section"><a href="#bytes">Bytes</a></td></tr>
+  <tr><td data-l="Step">File format</td><td data-l="Function"><code>serialize_compressed</code>, <code>deserialize_compressed</code>, <code>crc32_bytes</code>, <code>save_compressed</code>, <code>load_compressed</code></td><td data-l="Section"><a href="#file">File</a></td></tr>
+  <tr><td data-l="Step">Ratio</td><td data-l="Function"><code>compression_ratio</code></td><td data-l="Section"><a href="#file">File</a></td></tr>
+  </tbody></table></div>
+
+<h3>References</h3>
+<ol class="ui" style="font-size:14px;color:var(--muted);padding-left:22px">
+  <li id="r1">Jiang. Image Compression Using Singular Value Decomposition. <a href="https://arxiv.org/abs/2512.16226">arXiv:2512.16226</a>, 2025.</li>
+  <li id="r2">Makarova. Revisiting SVD and Wavelet Difference Reduction for Lossy Image Compression. <a href="https://arxiv.org/abs/2512.06221">arXiv:2512.06221</a>, 2025.</li>
+  <li id="r3">Dang et al. Lossless image compression with bit-plane coding, BWT and run-length/Golomb–Rice codes. <a href="https://core.ac.uk/download/481479347.pdf">ATC 2014</a>.</li>
+  <li id="r4">Zhang et al. Learned Lossless Image Compression based on Bit Plane Slicing. <a href="https://openaccess.thecvf.com/content/CVPR2024/papers/Zhang_Learned_Lossless_Image_Compression_based_on_Bit_Plane_Slicing_CVPR_2024_paper.pdf">CVPR 2024</a>.</li>
+  <li id="r5">Eckart and Young. The approximation of one matrix by another of lower rank. Psychometrika, 1936.</li>
+  <li id="r6">Huffman. A method for the construction of minimum-redundancy codes. Proc. IRE, 1952.</li>
+  <li id="r7"><a href="https://www.w3.org/TR/png-3/">PNG Specification, Third Edition</a>. W3C, 2025.</li>
+</ol>
+
+<style>
+.more{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px}
+.more a{display:block;text-decoration:none;background:var(--panel);border-radius:8px;padding:12px 14px;font:14px/1.4 "Instrument Sans",sans-serif}
+.more a b{display:block;font-size:15px;margin-bottom:2px}.more a span{color:var(--muted)}
+</style>
+<h2 id="more">More research</h2>
+<div class="more">
+  <a href="../3d-reconstruction/"><b>From a handful of phone photos to a 3D point cloud</b><span>3D Computer Vision</span></a>
+  <a href="../ct-pipeline.html"><b>CT pipeline</b><span>Medical imaging</span></a>
+  <a href="../digit-recognition.html"><b>Digit recognition</b><span>Machine learning</span></a>
+  <a href="../"><b>All research articles</b><span>med05g.github.io/research</span></a>
+</div>
+<p style="margin-top:40px;font-size:15px;color:var(--muted)" class="ui">Written for the Image Processing course at ELTE. MATLAB's <code>svd</code>, <code>psnr</code> and <code>ssim</code> are used as allowed by the task; Gray code, bit-planes, run-length and Huffman coding, rank selection, quantization and the file format are written from scratch for this project. Test images: cameraman (scikit-image, downsampled), a synthetic gradient, rendered text and uniform noise. PNG and JPEG baselines were encoded as true grayscale files; for your own images they come from your browser's encoder, which stores three colour channels, so those baselines are a little pessimistic.</p>
+<div style="height:80px"></div>
+</main>
+
+<script type="text/plain" id="code-gray">% GRAY ENCODE
+%
+% Binary-reflected Gray code of an 8-bit grayscale image. Neighbouring
+% intensities (e.g. 127 and 128) differ in exactly one bit after coding,
+% which gives longer runs in the bit-planes.
+%
+% Parameters:
+%   X   uint8 image (any size)
+% Returns:
+%   G   uint8 Gray-coded image, G = X XOR (X >> 1)
+%
+function G = gray_encode(X)
+    assert(isa(X, 'uint8'), 'gray_encode: input must be uint8');
+    G = bitxor(X, bitshift(X, -1));
+end
+
+% GRAY DECODE
+%
+% Inverse of gray_encode: X = G XOR (G >> 1) XOR (G >> 2) XOR ...
+%
+% Parameters:
+%   G   uint8 Gray-coded image
+% Returns:
+%   X   uint8 image with ordinary binary intensities
+%
+function X = gray_decode(G)
+    assert(isa(G, 'uint8'), 'gray_decode: input must be uint8');
+    X = G;
+    s = bitshift(G, -1);
+    while any(s(:))
+        X = bitxor(X, s);
+        s = bitshift(s, -1);
+    end
+end
+</script>
+<script type="text/plain" id="code-planes">% TO BITPLANES
+%
+% Splits an 8-bit image into its 8 bit-planes (binary images).
+%
+% Parameters:
+%   G   uint8 image, M x N
+% Returns:
+%   P   M x N x 8 logical array, P(:,:,1) = LSB ... P(:,:,8) = MSB
+%
+function P = to_bitplanes(G)
+    assert(isa(G, 'uint8'), 'to_bitplanes: input must be uint8');
+    P = false([size(G, 1), size(G, 2), 8]);
+    for b = 1:8
+        P(:, :, b) = bitget(G, b) == 1;
+    end
+end
+
+% FROM BITPLANES
+%
+% Merges 8 bit-planes back into an 8-bit image (inverse of to_bitplanes).
+%
+% Parameters:
+%   P   M x N x 8 logical array, P(:,:,1) = LSB ... P(:,:,8) = MSB
+% Returns:
+%   G   uint8 image, M x N
+%
+function G = from_bitplanes(P)
+    G = zeros(size(P, 1), size(P, 2), 'uint8');
+    for b = 1:8
+        G = G + uint8(P(:, :, b)) * uint8(2^(b - 1));
+    end
+end
+
+% BINARY ENTROPY
+%
+% Entropy of a binary plane in bits per pixel: the lower bound for any
+% coder that treats pixels as independent.
+%
+% Parameters:
+%   bits   logical array
+% Returns:
+%   H      -p log2 p - (1-p) log2 (1-p), where p = share of ones
+%
+function H = binary_entropy(bits)
+    p = mean(bits(:));
+    if p == 0 || p == 1
+        H = 0;
+    else
+        H = -p * log2(p) - (1 - p) * log2(1 - p);
+    end
+end
+</script>
+<script type="text/plain" id="code-rle">% RUN-LENGTH ENCODE (binary)
+%
+% A binary sequence alternates between 0-runs and 1-runs, so it is enough
+% to store the first bit and the length of every run.
+% Example: 0 0 1 1 1 0  ->  first = 0, runs = [2; 3; 1]
+%
+% Parameters:
+%   bits    logical vector
+% Returns:
+%   runs    column vector of run lengths (sum(runs) = numel(bits))
+%   first   value of the first bit (logical)
+%
+function [runs, first] = rle_encode(bits)
+    bits = logical(bits(:));
+    n = numel(bits);
+    if n == 0
+        runs = zeros(0, 1);
+        first = false;
+        return
+    end
+    first = bits(1);
+    change = find(bits(2:end) ~= bits(1:end-1));   % last index of each run
+    runs = diff([0; change; n]);
+end
+
+% RUN-LENGTH DECODE (binary)
+%
+% Inverse of rle_encode.
+%
+% Parameters:
+%   runs    vector of run lengths
+%   first   value of the first bit
+% Returns:
+%   bits    logical column vector
+%
+function bits = rle_decode(runs, first)
+    runs = double(runs(:));
+    vals = mod(double(first) + (0:numel(runs) - 1)', 2) == 1;   % alternate
+    bits = repelem(vals, runs);
+    bits = bits(:);
+end
+
+% VARINT ENCODE
+%
+% Variable-length byte code for non-negative integers: 7 data bits per
+% byte, the top bit says "another byte follows". Small run lengths take
+% 1 byte, long ones never overflow (no fixed uint8/uint16 limit).
+%
+% Parameters:
+%   r       vector of non-negative integers
+% Returns:
+%   bytes   uint8 column vector
+%
+function bytes = varint_encode(r)
+    r = double(r(:)');
+    if isempty(r)
+        bytes = zeros(0, 1, 'uint8');
+        return
+    end
+    assert(all(r >= 0 & r == floor(r)), 'varint_encode: non-negative integers only');
+    nb = max(1, ceil(log2(r + 1) / 7));            % bytes per value
+    J = (0:max(nb) - 1)';                          % byte position
+    B = mod(floor(r ./ 2.^(7 * J)), 128) + 128 * (J < nb - 1);
+    bytes = uint8(B(J < nb));                      % column-major = value order
+    bytes = bytes(:);                              % column even if B is one row
+end
+</script>
+<script type="text/plain" id="code-huff">% HUFFMAN CODE LENGTHS
+%
+% Builds the Huffman tree from symbol counts by repeatedly merging the two
+% lightest nodes, and returns the depth (code length) of every symbol.
+%
+% Parameters:
+%   w   vector of positive symbol counts
+% Returns:
+%   L   column vector of code lengths, same order as w
+%
+function L = huffman_lengths(w)
+    w = double(w(:));
+    n = numel(w);
+    L = zeros(n, 1);
+    if n == 1
+        L = 1;                                   % one symbol still needs 1 bit
+        return
+    end
+    group = (1:n)';                              % node that holds each leaf
+    gw = [w; inf(n - 1, 1)];                     % weight of every node
+    for t = 1:n - 1
+        [wa, a] = min(gw); gw(a) = inf;          % lightest node
+        [wb, b] = min(gw); gw(b) = inf;          % second lightest
+        new = n + t;
+        gw(new) = wa + wb;                       % merged node
+        m = group == a | group == b;             % leaves under the two nodes
+        L(m) = L(m) + 1;                         % they move one level down
+        group(m) = new;
+    end
+end
+
+% CANONICAL HUFFMAN CODES
+%
+% Assigns canonical code words from code lengths: sorted by length (then
+% by symbol), each code is the previous one + 1, shifted left when the
+% length grows. Only the lengths need to be stored in the file.
+%
+% Parameters:
+%   L       vector of code lengths (symbol order)
+% Returns:
+%   codes   cell array, codes{i} = logical row vector of symbol i's code
+%
+function codes = canonical_codes(L)
+    L = double(L(:));
+    n = numel(L);
+    codes = cell(n, 1);
+    [~, order] = sortrows([L, (1:n)']);
+    code = 0;
+    prev = L(order(1));
+    for i = 1:n
+        j = order(i);
+        code = code * 2^(L(j) - prev);
+        codes{j} = dec2bin(code, L(j)) == '1';
+        code = code + 1;
+        prev = L(j);
+    end
+end
+</script>
+<script type="text/plain" id="code-file">% ENCODE PLANE
+%
+% Compresses one scanned bit-plane with the best of three coders and
+% stores a 1-byte flag in front, so a noisy plane is never made larger
+% than raw + 1 byte.
+%   flag 0: raw bits         [0][packed bits]
+%   flag 1: RLE              [1][first bit][nruns u32][runs varint]
+%   flag 2: RLE + Huffman    [2][first bit][huffman_encode(runs)]
+%
+% Parameters:
+%   bits     logical vector (one scanned plane)
+% Returns:
+%   bytes    uint8 column vector
+%   method   'raw', 'RLE' or 'RLE+Huff'
+%   nruns    number of runs in the plane
+%
+function [bytes, method, nruns] = encode_plane(bits)
+    bits = logical(bits(:));
+    [runs, first] = rle_encode(bits);
+    nruns = numel(runs);
+    cand = cell(3, 1);
+    cand{1} = [uint8(0); bits2bytes(bits)];
+    cand{2} = [uint8(1); uint8(first); u32(nruns); varint_encode(runs)];
+    cand{3} = [uint8(2); uint8(first); huffman_encode(runs)];
+    [~, i] = min(cellfun(@numel, cand));
+    bytes = cand{i};
+    names = {'raw', 'RLE', 'RLE+Huff'};
+    method = names{i};
+end
+
+% --- from serialize_compressed.m: one chunk = [length][type][data][CRC-32]
+function bytes = chunk(type, data)
+    data = reshape(uint8(data), [], 1);
+    td = [uint8(type(:)); data];
+    bytes = [u32(numel(data)); td; u32(crc32_bytes(td))];
+end
+</script>
+<script type="text/plain" id="code-svd">% SVD COMPRESS (low-rank approximation)
+%
+% Decomposes the image with SVD, X = U*S*V', and keeps the first k
+% singular values / vectors so that the quality target q is reached
+% (see choose_rank). Same idea as the rank-2 LoG kernel in Lesson 8.17.
+%
+% Parameters:
+%   X          grayscale image (RGB is converted), M x N
+%   q          quality target, e.g. 0.9, 0.8, 0.7, 0.6
+%   quantize   true (default): store U, V as int8 with a scale per
+%              column (like JPEG quantization); false: store doubles
+%   measure    'sum' (default) or 'energy', see choose_rank
+% Returns:
+%   C          struct: method, rows, cols, k, q, measure, quantized,
+%              s, U, V (+ su, sv when quantized), stats.s (all singular
+%              values, not saved)
+%
+function C = svd_compress(X, q, quantize, measure)
+    if nargin < 3 || isempty(quantize), quantize = true; end
+    if nargin < 4 || isempty(measure), measure = 'sum'; end
+    X = to_gray_uint8(X);
+    [U, S, V] = svd(double(X), 'econ');
+    s = diag(S);
+    k = choose_rank(s, q, measure);
+    C = svd_compress_rank(U, s, V, k, quantize);
+    C.rows = size(X, 1);
+    C.cols = size(X, 2);
+    C.q = q;
+    C.measure = measure;
+    C.stats.s = s;
+end
+</script>
+<script type="text/plain" id="code-rank">% CHOOSE RANK
+%
+% Smallest rank k that reaches the quality target q.
+%   'sum'    (default) share of the singular-value sum kept:
+%            sum(s(1:k)) / sum(s) >= q
+%   'energy' share of the squared singular values (Frobenius energy):
+%            sum(s(1:k).^2) / sum(s.^2) >= q
+% Note: 'energy' is dominated by s(1) (mean brightness); on cameraman it
+% reaches 90% at k = 2, so 'sum' is used for the 60-90% targets.
+%
+% Parameters:
+%   s         singular values, descending
+%   q         quality target in (0, 1]
+%   measure   'sum' (default) or 'energy'
+% Returns:
+%   k         rank (1 <= k <= numel(s))
+%
+function k = choose_rank(s, q, measure)
+    if nargin < 3 || isempty(measure), measure = 'sum'; end
+    s = double(s(:));
+    if sum(s) == 0
+        k = 1;
+        return
+    end
+    switch measure
+        case 'sum'
+            c = cumsum(s) / sum(s);
+        case 'energy'
+            c = cumsum(s.^2) / sum(s.^2);
+        otherwise
+            error('choose_rank: unknown measure "%s"', measure);
+    end
+    k = find(c >= q - 1e-12, 1);
+    if isempty(k)
+        k = numel(s);
+    end
+end
+</script>
+<script type="text/plain" id="code-quant">% SVD COMPRESS WITH A GIVEN RANK
+%
+% Keeps the first k singular triplets of a computed SVD and (optionally)
+% quantizes U and V to int8: each column is divided by its own scale
+% max|column| / 127 and rounded.
+%
+% Parameters:
+%   U, s, V    SVD factors (X = U * diag(s) * V')
+%   k          rank to keep
+%   quantize   true = int8 factors, false = double factors
+% Returns:
+%   C          struct with method, k, quantized, s, U, V (+ su, sv);
+%              rows, cols, q and measure are filled in by the caller
+%
+function C = svd_compress_rank(U, s, V, k, quantize)
+    Uk = U(:, 1:k);
+    Vk = V(:, 1:k);
+    C.method = 'svd';
+    C.rows = size(U, 1);
+    C.cols = size(V, 1);
+    C.k = k;
+    C.q = NaN;
+    C.measure = 'sum';
+    C.quantized = logical(quantize);
+    if quantize
+        su = max(abs(Uk), [], 1) / 127;  su(su == 0) = 1;
+        sv = max(abs(Vk), [], 1) / 127;  sv(sv == 0) = 1;
+        C.U = int8(round(Uk ./ su));
+        C.V = int8(round(Vk ./ sv));
+        C.su = single(su);
+        C.sv = single(sv);
+        C.s = single(s(1:k));
+    else
+        C.U = Uk;
+        C.V = Vk;
+        C.s = s(1:k);
+    end
+end
+
+% SVD RESTORE
+%
+% Rebuilds the rank-k image X_k = U_k * diag(s_k) * V_k', then rounds and
+% clips to 0..255 (the product is real-valued and can leave that range).
+%
+% Parameters:
+%   C   struct from svd_compress or load_compressed
+% Returns:
+%   X   uint8 image, C.rows x C.cols (an approximation of the original)
+%
+function X = svd_restore(C)
+    if C.quantized
+        U = double(C.U) .* double(C.su);
+        V = double(C.V) .* double(C.sv);
+    else
+        U = double(C.U);
+        V = double(C.V);
+    end
+    Y = (U .* double(C.s(:)')) * V';
+    X = uint8(min(max(round(Y), 0), 255));
+end
+</script>
+
+<script>// Core: JavaScript port of the MATLAB program (src/*.m). Sizes match the
+// custom file format byte for byte: lossless = 140 + sum(plane bytes),
+// SVD int8 = 100 + k(M+N+12), SVD double = 88 + 8k(M+N+1).
+const Core = (() => {
+  const gray = x => x ^ (x >> 1);
+  const varintBytes = r => r < 128 ? 1 : r < 16384 ? 2 : r < 2097152 ? 3 : r < 268435456 ? 4 : 5;
+
+  // bit-plane b (1 = LSB .. 8 = MSB), row scan
+  function plane(px, b, useGray) {
+    const n = px.length, out = new Uint8Array(n);
+    for (let i = 0; i < n; i++) out[i] = ((useGray ? gray(px[i]) : px[i]) >> (b - 1)) & 1;
+    return out;
+  }
+  function runs(bits) {
+    const r = []; let c = 1;
+    for (let i = 1; i < bits.length; i++) { if (bits[i] === bits[i - 1]) c++; else { r.push(c); c = 1; } }
+    r.push(c); return r;
+  }
+  function entropy(bits) {
+    let ones = 0; for (const b of bits) ones += b;
+    const p = ones / bits.length;
+    return p === 0 || p === 1 ? 0 : -p * Math.log2(p) - (1 - p) * Math.log2(1 - p);
+  }
+  // Huffman code lengths with a binary heap; returns Map symbol -> length
+  function huffman(symbols) {
+    const cnt = new Map();
+    for (const s of symbols) cnt.set(s, (cnt.get(s) || 0) + 1);
+    const syms = [...cnt.keys()], len = new Map(syms.map(s => [s, 0]));
+    if (syms.length === 1) { len.set(syms[0], 1); return { len, cnt }; }
+    const heap = syms.map(s => ({ w: cnt.get(s), leaves: [s] }));
+    const less = (a, b) => a.w < b.w;
+    const up = i => { while (i > 0) { const p = (i - 1) >> 1; if (!less(heap[i], heap[p])) break; [heap[i], heap[p]] = [heap[p], heap[i]]; i = p; } };
+    const down = i => { for (;;) { let m = i; const l = 2 * i + 1, r = l + 1;
+      if (l < heap.length && less(heap[l], heap[m])) m = l; if (r < heap.length && less(heap[r], heap[m])) m = r;
+      if (m === i) break; [heap[i], heap[m]] = [heap[m], heap[i]]; i = m; } };
+    for (let i = (heap.length >> 1) - 1; i >= 0; i--) down(i);
+    const pop = () => { const t = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; down(0); } return t; };
+    while (heap.length > 1) {
+      const a = pop(), b = pop();
+      for (const s of a.leaves) len.set(s, len.get(s) + 1);
+      for (const s of b.leaves) len.set(s, len.get(s) + 1);
+      const node = { w: a.w + b.w, leaves: a.leaves.length > b.leaves.length ? a.leaves.concat(b.leaves) : b.leaves.concat(a.leaves) };
+      heap.push(node); up(heap.length - 1);
+    }
+    return { len, cnt };
+  }
+  // bytes of huffman_encode(runs): nsym, nout, symbols (varint), lengths, nbits, stream
+  function huffmanBytes(r) {
+    const { len, cnt } = huffman(r);
+    let bits = 0, symBytes = 0;
+    for (const [s, c] of cnt) { bits += c * len.get(s); symBytes += varintBytes(s); }
+    return { bytes: 12 + symBytes + cnt.size + Math.ceil(bits / 8), len, cnt, bits };
+  }
+  // encode_plane: smallest of raw / RLE / RLE+Huffman, 1 flag byte in front
+  function encodePlane(bits) {
+    const r = runs(bits);
+    let vb = 0; for (const x of r) vb += varintBytes(x);
+    const h = huffmanBytes(r);
+    const opts = [1 + Math.ceil(bits.length / 8), 6 + vb, 2 + h.bytes];
+    let i = 0; if (opts[1] < opts[i]) i = 1; if (opts[2] < opts[i]) i = 2;
+    return { bytes: opts[i], coder: ['raw', 'RLE', 'RLE+Huffman'][i], opts, runs: r.length, entropy: entropy(bits), huff: h };
+  }
+  function lossless(px, useGray) {
+    const planes = [];
+    for (let b = 8; b >= 1; b--) planes.push({ b, ...encodePlane(plane(px, b, useGray)) });
+    const total = 140 + planes.reduce((s, p) => s + p.bytes, 0);
+    return { planes, total };
+  }
+
+  // One-sided Jacobi SVD of an m x n matrix (m >= n), column-major columns.
+  function svd(px, m, n) {
+    const A = [], V = [];
+    for (let j = 0; j < n; j++) {
+      const c = new Float64Array(m); for (let i = 0; i < m; i++) c[i] = px[i * n + j]; A.push(c);
+      const v = new Float64Array(n); v[j] = 1; V.push(v);
+    }
+    for (let sweep = 0; sweep < 30; sweep++) {
+      let off = 0;
+      for (let p = 0; p < n - 1; p++) for (let q = p + 1; q < n; q++) {
+        const ap = A[p], aq = A[q];
+        let al = 0, be = 0, ga = 0;
+        for (let i = 0; i < m; i++) { al += ap[i] * ap[i]; be += aq[i] * aq[i]; ga += ap[i] * aq[i]; }
+        if (Math.abs(ga) <= 1e-12 * Math.sqrt(al * be) || ga === 0) continue;
+        off = Math.max(off, Math.abs(ga) / Math.sqrt(al * be));
+        const z = (be - al) / (2 * ga), t = Math.sign(z || 1) / (Math.abs(z) + Math.sqrt(1 + z * z));
+        const c = 1 / Math.sqrt(1 + t * t), s = c * t;
+        for (let i = 0; i < m; i++) { const x = ap[i], y = aq[i]; ap[i] = c * x - s * y; aq[i] = s * x + c * y; }
+        const vp = V[p], vq = V[q];
+        for (let i = 0; i < n; i++) { const x = vp[i], y = vq[i]; vp[i] = c * x - s * y; vq[i] = s * x + c * y; }
+      }
+      if (off < 1e-10) break;
+    }
+    const idx = [...Array(n).keys()].map(j => [j, Math.hypot(...A[j])]).sort((a, b) => b[1] - a[1]);
+    const s = new Float64Array(n), U = [], W = [];
+    idx.forEach(([j, sg], r) => { s[r] = sg; U.push(A[j].map(x => sg > 0 ? x / sg : 0)); W.push(V[j]); });
+    return { s, U, V: W };
+  }
+  // int8 factors as svd_compress_rank stores them
+  function quantize(U) {
+    return U.map(u => { let mx = 0; for (const x of u) mx = Math.max(mx, Math.abs(x));
+      const sc = mx > 0 ? mx / 127 : 1; return u.map(x => Math.round(x / sc) * sc); });
+  }
+  const chooseRank = (s, q, measure) => {
+    let tot = 0; for (const x of s) tot += measure === 'energy' ? x * x : x;
+    let acc = 0; for (let k = 0; k < s.length; k++) { acc += measure === 'energy' ? s[k] * s[k] : s[k]; if (acc / tot >= q - 1e-12) return k + 1; }
+    return s.length;
+  };
+  const fileInt8 = (k, M, N) => 100 + k * (M + N + 12);
+  const fileDouble = (k, M, N) => 88 + 8 * k * (M + N + 1);
+  const psnr = (a, b) => { let e = 0; for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; e += d * d; }
+    e /= a.length; return e === 0 ? 99 : 10 * Math.log10(65025 / e); };
+  return { gray, plane, runs, entropy, huffman, encodePlane, lossless, svd, quantize, chooseRank, fileInt8, fileDouble, psnr };
+})();
+if (typeof module !== 'undefined') module.exports = Core;
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString('en-US');
+const kb = n => n >= 10240 ? (n / 1024).toFixed(0) + ' KB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B';
+const clip = x => x < 0 ? 0 : x > 255 ? 255 : Math.round(x);
+const st = { name: 'cameraman', rowGray: 1, planeGray: 1, runPlane: 6, row: 128, hPlane: 5, k: 38 };
+const NAMES = { cameraman: 'cameraman', smooth: 'the gradient', text: 'the text image', noise: 'the noise image' };
+const cache = {};
+let img = null, BASE = null;
+
+document.querySelectorAll('code[data-src]').forEach(c => { const s = $(c.dataset.src); if (s) c.textContent = s.textContent; });
+function tex() { if (window.renderMathInElement) document.querySelectorAll('.tex').forEach(el => renderMathInElement(el, { delimiters: [{ left: '$$', right: '$$', display: true }], throwOnError: false })); }
+if (window.renderMathInElement) tex(); else window.addEventListener('load', tex);
+
+function seg(el, items, cur, on) {
+  el.innerHTML = items.map(([v, t]) => `<button data-v="${v}" aria-pressed="${String(v) === String(cur)}">${t}</button>`).join('');
+  el.onclick = e => { const b = e.target.closest('button'); if (!b) return;
+    for (const x of el.children) x.setAttribute('aria-pressed', x === b); on(b.dataset.v); };
+}
+function paint(cv, w, h, val) {
+  cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d'), d = ctx.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) { const v = val(i); d.data[4 * i] = d.data[4 * i + 1] = d.data[4 * i + 2] = v; d.data[4 * i + 3] = 255; }
+  ctx.putImageData(d, 0, 0);
+}
+function fit(c) { const r = c.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.round(r.width * d)), h = Math.max(1, Math.round(r.height * d));
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const x = c.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); return { x, w: r.width, h: r.height }; }
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const redraws = [];
+new MutationObserver(() => redraws.forEach(f => f())).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => redraws.forEach(f => f()));
+
+/* ---------- Gray code row ---------- */
+const ROW = [126, 127, 128, 128, 129, 130, 130, 131];
+function drawRow() {
+  const g = st.rowGray === 1, vals = ROW.map(x => g ? Core.gray(x) : x);
+  let html = '<div class="h">plane</div>' + ROW.map(x => `<div class="h">${x}</div>`).join('') + '<div class="h r">runs</div>', total = 0;
+  for (let b = 8; b >= 1; b--) {
+    const bits = vals.map(v => (v >> (b - 1)) & 1), r = Core.runs(bits).length; total += r;
+    html += `<div class="h">${b}${b === 8 ? ' MSB' : b === 1 ? ' LSB' : ''}</div>` + bits.map(x => `<div class="c ${x ? 'one' : 'zero'}">${x}</div>`).join('') + `<div class="r">${r}</div>`;
+  }
+  $('bitgrid').innerHTML = html;
+  const flip = v => { let c = 0; for (let b = 0; b < 8; b++) c += (v >> b) & 1; return c; };
+  const f = g ? flip(Core.gray(127) ^ Core.gray(128)) : flip(127 ^ 128);
+  $('bitread').innerHTML = g ? `Gray code: 127 → 128 flips <b>${f}</b> bit. Total runs: <b>${total}</b>. Planes 3 to 7 are a single run each.`
+    : `Plain binary: 127 → 128 flips <b>${f}</b> bits. Total runs: <b>${total}</b>. The jump starts a new run in every plane.`;
+}
+seg($('rowMode'), [[0, 'Plain binary'], [1, 'Gray code']], st.rowGray, v => { st.rowGray = +v; drawRow(); });
+drawRow();
+
+/* ---------- SVG chart helper ---------- */
+function niceTicks(a, b, n) { const step = Math.pow(10, Math.floor(Math.log10((b - a) / n))), e = (b - a) / n / step;
+  const s = step * (e > 5 ? 10 : e > 2 ? 5 : e > 1 ? 2 : 1), out = []; for (let t = Math.ceil(a / s) * s; t <= b + 1e-9; t += s) out.push(+t.toPrecision(12)); return out; }
+function logTicks(a, b) { const out = []; for (let p = Math.floor(Math.log10(a)); p <= Math.ceil(Math.log10(b)); p++) for (const m of [1, 2, 5]) { const t = m * 10 ** p; if (t >= a * 0.999 && t <= b * 1.001) out.push(t); } return out; }
+function chart(el, o) {
+  const draw = () => {
+    const W = el.clientWidth, H = el.clientHeight, small = W < 520;
+    const m = { l: small ? 46 : 58, r: small ? 16 : (o.rpad || 120), t: 26, b: 40 };
+    const sx = o.xlog ? v => Math.log10(v) : v => v, sy = o.ylog ? v => Math.log10(v) : v => v;
+    const X = v => m.l + (sx(v) - sx(o.x[0])) / (sx(o.x[1]) - sx(o.x[0])) * (W - m.l - m.r);
+    const Y = v => H - m.b - (sy(v) - sy(o.y[0])) / (sy(o.y[1]) - sy(o.y[0])) * (H - m.t - m.b);
+    let xt = o.xlog ? logTicks(o.x[0], o.x[1]) : niceTicks(o.x[0], o.x[1], small ? 4 : 7);
+    const yt = o.ylog ? logTicks(o.y[0], o.y[1]) : niceTicks(o.y[0], o.y[1], 5);
+    if (small && xt.length > 6) xt = xt.filter((_, i) => i % 2 === 0);
+    let s = '';
+    for (const t of yt) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--rule)"/><text x="${m.l - 8}" y="${Y(t) + 4}" text-anchor="end">${o.yf ? o.yf(t) : t}</text>`;
+    for (const t of xt) s += `<text x="${X(t)}" y="${H - m.b + 18}" text-anchor="middle">${o.xf ? o.xf(t) : t}</text>`;
+    s += `<line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}" stroke="var(--muted)"/>`;
+    s += `<text x="${W - m.r}" y="${H - 4}" text-anchor="end">${o.xl}</text><text x="${m.l}" y="16">${o.yl}</text>`;
+    for (const h of o.h || []) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(h.y)}" y2="${Y(h.y)}" stroke="${h.c}" stroke-dasharray="5 4"/>` + (small ? '' : `<text x="${W - m.r + 6}" y="${Y(h.y) + 4}" style="fill:${h.c}">${h.t}</text>`);
+    for (const se of o.s) {
+      const pts = se.p.filter(([a, b]) => a >= o.x[0] && a <= o.x[1] && b >= o.y[0] * 0.999 && b <= o.y[1] * 1.001);
+      if (!pts.length) continue;
+      if (se.dots) s += pts.map(([a, b]) => `<circle cx="${X(a)}" cy="${Y(b)}" r="4.5" fill="${se.c}"/>`).join('');
+      else s += `<polyline fill="none" stroke="${se.c}" stroke-width="2.4" stroke-linejoin="round" points="${pts.map(([a, b]) => X(a).toFixed(1) + ',' + Y(b).toFixed(1)).join(' ')}"/>`;
+      const [la, lb] = pts[pts.length - 1];
+      if (!small && se.t) s += `<text x="${X(la) + 8}" y="${Y(lb) + 4 + (se.dy || 0)}" style="fill:${se.c};font-weight:600">${se.t}</text>`;
+    }
+    for (const k of o.k || []) s += `<circle cx="${X(k.x)}" cy="${Y(k.y)}" r="5" fill="var(--panel)" stroke="${k.c}" stroke-width="2"/><text x="${X(k.x) + (k.dx || 8)}" y="${Y(k.y) + (k.dy || -10)}" text-anchor="${k.a || 'start'}" style="fill:${k.c};font-weight:600">${k.t}</text>`;
+    el.innerHTML = `<svg role="img" aria-label="${o.label}">${s}</svg>`;
+  };
+  if (el._ro) el._ro.disconnect();
+  el._ro = new ResizeObserver(draw); el._ro.observe(el);
+}
+
+/* ---------- loading ---------- */
+function decode(src) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; }); }
+function grayPixels(im, maxSide) {
+  const sc = Math.min(1, maxSide / Math.max(im.width, im.height)), w = Math.max(2, Math.round(im.width * sc)), h = Math.max(2, Math.round(im.height * sc));
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d'); ctx.drawImage(im, 0, 0, w, h);
+  const d = ctx.getImageData(0, 0, w, h).data, px = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) px[i] = Math.round(0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2]);
+  return { px, w, h };
+}
+async function browserBaselines(o) {
+  const cv = document.createElement('canvas'); paint(cv, o.w, o.h, i => o.px[i]);
+  const blob = (t, q) => new Promise(r => cv.toBlob(r, t, q));
+  o.png = (await blob('image/png')).size; o.jpeg = [];
+  for (const q of [5, 10, 20, 30, 50, 75, 90]) {
+    const b = await blob('image/jpeg', q / 100), g = grayPixels(await decode(URL.createObjectURL(b)), 1e9);
+    o.jpeg.push([q, b.size, Core.psnr(o.px, g.px)]);
+  }
+}
+function runSVD(o) {
+  return new Promise(res => {
+    const tr = o.w > o.h, m = tr ? o.w : o.h, n = tr ? o.h : o.w, A = new Float64Array(m * n);
+    for (let i = 0; i < o.h; i++) for (let j = 0; j < o.w; j++) { if (tr) A[j * n + i] = o.px[i * o.w + j]; else A[i * n + j] = o.px[i * o.w + j]; }
+    const done = r => { o.s = r.s; o.U = tr ? r.V : r.U; o.V = tr ? r.U : r.V; o.Uq = Core.quantize(o.U); o.Vq = Core.quantize(o.V); res(o); };
+    try {
+      const src = `const svd=${Core.svd.toString()};onmessage=e=>{postMessage(svd(e.data.A,e.data.m,e.data.n))}`;
+      const wk = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      wk.onmessage = e => { wk.terminate(); done(e.data); };
+      wk.onerror = () => { wk.terminate(); done(Core.svd(A, m, n)); };
+      wk.postMessage({ A, m, n });
+    } catch (e) { setTimeout(() => done(Core.svd(A, m, n)), 30); }
+  });
+}
+async function prepare(name, custom) {
+  if (!custom && cache[name]) return cache[name];
+  const o = custom || { ...BASE[name], name, label: NAMES[name] };
+  if (!custom) Object.assign(o, grayPixels(await decode(`img/${name}.png`), 1e9));
+  o.Lb = Core.lossless(o.px, false); o.Lg = Core.lossless(o.px, true);
+  if (custom) await browserBaselines(o);
+  o.svdReady = runSVD(o);
+  if (!custom) cache[name] = o;
+  return o;
+}
+function reconstruct(o, k, quant) {
+  const { w, h } = o, out = new Float32Array(w * h), U = quant ? o.Uq : o.U, V = quant ? o.Vq : o.V;
+  for (let t = 0; t < k; t++) { const u = U[t], v = V[t], s = o.s[t];
+    for (let i = 0; i < h; i++) { const a = s * u[i]; if (a === 0) continue; const off = i * w; for (let j = 0; j < w; j++) out[off + j] += a * v[j]; } }
+  return out;
+}
+
+/* ---------- hero ---------- */
+function drawHero() {
+  const o = img, { w, h } = o, N = w * h, k = st.k, q8 = Uint8Array.from(reconstruct(o, k, true), clip);
+  paint($('heroCv'), w, h, i => q8[i]);
+  let sum = 0, en = 0, ts = 0, te = 0; o.s.forEach((x, i) => { ts += x; te += x * x; if (i < k) { sum += x; en += x * x; } });
+  const f8 = Core.fileInt8(k, h, w), fd = Core.fileDouble(k, h, w);
+  $('hK').innerHTML = `k = ${k}<small>of ${o.s.length} layers</small>`;
+  const mx = Math.max(N, fd), row = (t, v, c) => `<span>${t}</span><div class="bar" style="width:${(100 * v / mx).toFixed(1)}%;background:${c}"></div><span class="v">${kb(v)} · ${(N / v).toFixed(N / v < 10 ? 2 : 1)}:1</span>`;
+  $('meter').innerHTML = row('Image', N, 'var(--ink)') + row('My file', f8, f8 > N ? 'var(--pt)' : 'var(--c1)') + row('Doubles', fd, fd > N ? 'var(--pt)' : 'var(--c2)');
+  $('hStats').innerHTML = `<div><b>${(100 * sum / ts).toFixed(1)}%</b>of Σσ kept</div><div><b>${(100 * en / te).toFixed(1)}%</b>of energy</div><div><b>${Core.psnr(o.px, q8).toFixed(1)} dB</b>PSNR</div>`;
+  for (const b of $('presets').children) b.setAttribute('aria-pressed', b.dataset.v === String(k));
+}
+let raf = 0;
+$('kSlider').oninput = e => { st.k = +e.target.value; cancelAnimationFrame(raf); raf = requestAnimationFrame(drawHero); };
+
+/* ---------- lossless figures ---------- */
+const Lsel = () => st.planeGray === 1 ? img.Lg : img.Lb;
+function drawPlanes() {
+  const g = st.planeGray === 1, L = Lsel(), { w, h, px } = img;
+  $('planeGrid').innerHTML = L.planes.map(p => `<figure><canvas class="px" data-b="${p.b}"></canvas><figcaption><b>Plane ${p.b}</b><br>H ${p.entropy.toFixed(2)} · ${fmt(p.runs)} runs<br>${p.coder}</figcaption></figure>`).join('');
+  for (const cv of $('planeGrid').querySelectorAll('canvas')) { const b = +cv.dataset.b; paint(cv, w, h, i => (((g ? Core.gray(px[i]) : px[i]) >> (b - 1)) & 1) * 255); }
+}
+function drawRun() {
+  const g = st.planeGray === 1, { w, h, px } = img, b = st.runPlane, r = Math.min(st.row, h - 1);
+  $('runRow').max = h - 1; $('runRowOut').textContent = r;
+  const bits = []; for (let j = 0; j < w; j++) bits.push((((g ? Core.gray(px[r * w + j]) : px[r * w + j]) >> (b - 1)) & 1));
+  const runs = Core.runs(bits), { x, w: W, h: H } = fit($('runCv'));
+  x.clearRect(0, 0, W, H);
+  const cw = W / w, ink = css('--ink'), c1 = css('--c1'), c2 = css('--c2');
+  let pos = 0;
+  runs.forEach((len, i) => { const v = bits[pos]; x.fillStyle = v ? ink : css('--bg'); x.fillRect(pos * cw, 10, len * cw + 0.5, H - 28);
+    x.fillStyle = g ? c1 : c2; x.fillRect(pos * cw, H - 14, Math.max(1, cw * 0.8), 8); pos += len; });
+  const tot = Lsel().planes.find(p => p.b === b).runs;
+  $('runRead').innerHTML = `${g ? 'Gray' : 'Binary'} plane ${b}, row ${r}: <b>${runs.length}</b> runs in ${w} pixels. First runs: ${runs.slice(0, 12).join(', ')}${runs.length > 12 ? ', …' : ''}. Whole plane: <b>${fmt(tot)}</b> runs. Ticks mark where a run starts.`;
+}
+redraws.push(() => img && drawRun());
+seg($('runPlane'), [8, 7, 6, 5, 4, 3, 2, 1].map(b => [b, 'Plane ' + b]), st.runPlane, v => { st.runPlane = +v; drawRun(); });
+$('runRow').oninput = e => { st.row = +e.target.value; drawRun(); };
+function drawHuff() {
+  const p = Lsel().planes.find(x => x.b === st.hPlane), { len, cnt, bits } = p.huff;
+  const tot = [...cnt.values()].reduce((a, b) => a + b, 0);
+  let H = 0; for (const c of cnt.values()) { const q = c / tot; H -= q * Math.log2(q); }
+  const top = [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  $('huffTable').innerHTML = `<thead><tr><th class="n">Run length</th><th class="n">Count</th><th class="n">Share</th><th class="n">Code bits</th></tr></thead><tbody>` +
+    top.map(([s, c]) => `<tr><td class="n">${s}</td><td class="n">${fmt(c)}</td><td class="n">${(100 * c / tot).toFixed(1)}%</td><td class="n">${len.get(s)}</td></tr>`).join('') + '</tbody>';
+  $('huffRead').innerHTML = `${st.planeGray === 1 ? 'Gray' : 'Binary'} plane ${p.b}: ${fmt(tot)} runs, ${fmt(cnt.size)} different lengths. Entropy of the runs <b>H = ${H.toFixed(2)}</b> bits; Huffman average <b>ℓ̄ = ${(bits / tot).toFixed(2)}</b> bits per run. Chosen coder: <b>${p.coder}</b>.`;
+}
+seg($('huffPlane'), [8, 7, 6, 5, 4, 3, 2, 1].map(b => [b, 'Plane ' + b]), st.hPlane, v => { st.hPlane = +v; drawHuff(); });
+seg($('planeMode'), [[0, 'Plain binary'], [1, 'Gray code']], st.planeGray, v => { st.planeGray = +v; drawPlanes(); drawRun(); drawHuff(); });
+function drawLossless() {
+  const N = img.w * img.h, raw = 1 + Math.ceil(N / 8), mx = Math.max(raw, ...img.Lb.planes.map(p => p.bytes), ...img.Lg.planes.map(p => p.bytes));
+  $('llBars').innerHTML = img.Lb.planes.map((p, i) => { const q = img.Lg.planes[i];
+    return `<span class="l">Plane ${p.b}</span><div class="t" style="width:${(100 * p.bytes / mx).toFixed(1)}%;background:var(--c2)"></div><span class="v">${kb(p.bytes)}</span><span></span><div class="t" style="width:${(100 * q.bytes / mx).toFixed(1)}%;background:var(--c1)"></div><span class="v">${kb(q.bytes)}</span>`; }).join('');
+  const rows = [['Original pixels', N, ''], ['Binary planes', img.Lb.total, 'c2'], ['Gray-coded planes', img.Lg.total, 'c1'], ['PNG' + (img.browser ? ' (browser)' : ''), img.png, 'cp']];
+  $('llTable').innerHTML = `<thead><tr><th>File</th><th class="n">Bytes</th><th class="n">Ratio</th><th class="n">Bits per pixel</th></tr></thead><tbody>` +
+    rows.map(([t, b, c]) => `<tr><td class="${c}">${t}</td><td class="n">${fmt(b)}</td><td class="n">${(N / b).toFixed(2)}</td><td class="n">${(8 * b / N).toFixed(2)}</td></tr>`).join('') + '</tbody>';
+  const save = 100 * (1 - img.Lg.total / img.Lb.total), vsPng = 100 * (img.Lg.total / img.png - 1);
+  $('llCap').innerHTML = `<b>Bytes per plane on ${img.label}.</b> The Gray-coded file is ${fmt(img.Lg.total)} bytes against ${fmt(img.Lb.total)} for plain binary planes, ${save >= 0 ? 'a ' + save.toFixed(1) + '% saving' : Math.abs(save).toFixed(1) + '% larger'}, and it restores the image bit for bit. ` +
+    (vsPng > 0 ? `PNG is still ${vsPng.toFixed(0)}% smaller, because it predicts each pixel from its neighbours first.` : `Here it beats this PNG file by ${(-vsPng).toFixed(0)}%.`) + ` The bottom planes stay close to their raw size of ${kb(raw)}.`;
+}
+
+/* ---------- lossy figures ---------- */
+function drawLayers() {
+  const o = img, n = o.s.length, ks = [1, 2, 5, 10, 20, 50].filter(k => k <= n);
+  $('layers').innerHTML = ks.map(k => `<figure><canvas class="px" data-k="${k}"></canvas><figcaption><b>k = ${k}</b></figcaption></figure>`).join('');
+  for (const cv of $('layers').querySelectorAll('canvas')) { const r = reconstruct(o, +cv.dataset.k, false); paint(cv, o.w, o.h, i => clip(r[i])); }
+  const s1 = o.s[0] || 1, pts = [...o.s].map((v, i) => [i + 1, Math.max(v / s1, 1e-6)]), ymin = Math.max(1e-4, Math.min(...pts.map(p => p[1])) * 0.8);
+  chart($('decay'), { label: 'Singular value decay', x: [0, n], y: [ymin, 1], ylog: 1, xl: 'index i', yl: 'σᵢ / σ₁ (log scale)', yf: t => t >= 1e-3 ? String(t) : t.toExponential(0).replace('e-', 'e−'), rpad: 24, s: [{ p: pts, c: 'var(--c1)' }] });
+  $('decayCap').innerHTML = `<b>Singular values of ${o.label}</b>, relative to σ₁, on a log scale. σ₁₀ is ${(100 * (o.s[9] || 0) / s1).toFixed(1)}% of σ₁ and σ₁₀₀ is ${(100 * (o.s[99] || 0) / s1).toFixed(2)}%. A fast drop means a few layers describe the image well.`;
+}
+function drawTrap() {
+  const o = img, n = o.s.length; let ts = 0, te = 0; o.s.forEach(x => { ts += x; te += x * x; });
+  let a = 0, b = 0; const ps = [], pe = [];
+  o.s.forEach((x, i) => { a += x; b += x * x; ps.push([i + 1, a / ts]); pe.push([i + 1, b / te]); });
+  const kS = Core.chooseRank(o.s, 0.9, 'sum'), kE = Core.chooseRank(o.s, 0.9, 'energy');
+  chart($('trap'), { label: 'Share kept against rank', x: [1, n], y: [0, 1], xlog: 1, xl: 'rank k (log scale)', yl: 'share kept', yf: t => Math.round(t * 100) + '%', rpad: 110,
+    h: [{ y: 0.9, c: 'var(--muted)', t: '90% target' }],
+    s: [{ p: pe, c: 'var(--c2)', t: 'energy', dy: -6 }, { p: ps, c: 'var(--c1)', t: 'sum', dy: 10 }],
+    k: [{ x: kE, y: pe[kE - 1][1], c: 'var(--c2)', t: `k = ${kE}`, dy: 22 }, { x: kS, y: ps[kS - 1][1], c: 'var(--c1)', t: `k = ${kS}`, a: 'end', dx: -10, dy: -10 }] });
+  const rows = [0.6, 0.7, 0.8, 0.9].map(q => { const k1 = Core.chooseRank(o.s, q, 'energy'), k2 = Core.chooseRank(o.s, q, 'sum');
+    const p1 = Core.psnr(o.px, Uint8Array.from(reconstruct(o, k1, false), clip)), p2 = Core.psnr(o.px, Uint8Array.from(reconstruct(o, k2, false), clip));
+    return `<tr><td data-l="Target">${q * 100}%</td><td class="n c2" data-l="k, energy">${k1}</td><td class="n" data-l="PSNR">${p1.toFixed(1)} dB</td><td class="n c1" data-l="k, sum">${k2}</td><td class="n" data-l="PSNR">${p2.toFixed(1)} dB</td></tr>`; });
+  $('trapTable').innerHTML = `<thead><tr><th>Target</th><th class="n">k, energy</th><th class="n">PSNR</th><th class="n">k, sum</th><th class="n">PSNR</th></tr></thead><tbody>${rows.join('')}</tbody>`;
+  $('trapText').textContent = `On ${o.label}, 90% of the energy is reached at k = ${kE}${kE <= 3 ? ', a blur nobody would accept' : ''}. The share of the plain sum Σσ spreads the targets over a useful range: 90% at k = ${kS}. So my program defines quality by the sum, and the slider's presets at the top use it too.`;
+}
+function drawStore() {
+  const o = img, { w, h } = o, N = w * h, n = o.s.length, kd = Math.floor((N - 88) / (8 * (w + h + 1))), k8 = Math.floor((N - 100) / (w + h + 12));
+  const pts = f => [...Array(n).keys()].map(i => [i + 1, f(i + 1, h, w) / 1024]);
+  chart($('store'), { label: 'File size against rank', x: [0, n], y: [0, Math.max(Core.fileDouble(Math.min(n, 2 * kd + 4), h, w), N * 1.6) / 1024], xl: 'rank k', yl: 'file size (KB)', rpad: 96,
+    h: [{ y: N / 1024, c: 'var(--ink)', t: 'the image' }],
+    s: [{ p: pts(Core.fileDouble), c: 'var(--c2)', t: 'doubles' }, { p: pts(Core.fileInt8), c: 'var(--c1)', t: '8-bit' }],
+    k: [{ x: kd + 1, y: Core.fileDouble(kd + 1, h, w) / 1024, c: 'var(--c2)', t: `k = ${kd + 1}`, dx: 12, dy: 20 }].concat(k8 < n ? [{ x: k8 + 1, y: Core.fileInt8(k8 + 1, h, w) / 1024, c: 'var(--c1)', t: `k = ${k8 + 1}`, dx: 12, dy: 22 }] : []) });
+  $('storeCap').innerHTML = `<b>File size against rank, ${w}×${h} image (${fmt(N)} bytes).</b> With doubles the file is bigger than the image from k = ${kd + 1}; with 8-bit factors the break-even moves to ${k8 < n ? 'k = ' + (k8 + 1) : 'beyond full rank'}.`;
+}
+function drawRQ() {
+  const o = img, { w, h } = o, N = w * h, n = o.s.length, ks = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 128, 160, 200, 256].filter(k => k <= n);
+  const out = new Float32Array(N), pts = []; let t = 0;
+  for (const k of ks) { for (; t < k; t++) { const u = o.Uq[t], v = o.Vq[t], s = o.s[t];
+      for (let i = 0; i < h; i++) { const a = s * u[i], off = i * w; for (let j = 0; j < w; j++) out[off + j] += a * v[j]; } }
+    pts.push([8 * Core.fileInt8(k, h, w) / N, Core.psnr(o.px, Uint8Array.from(out, clip))]); }
+  const jp = o.jpeg.map(([q, b, p]) => [8 * b / N, p]), all = pts.concat(jp);
+  const y0 = Math.floor(Math.min(...all.map(p => p[1])) / 5) * 5, y1 = Math.ceil(Math.max(...all.map(p => Math.min(p[1], 60))) / 5) * 5;
+  chart($('rq'), { label: 'PSNR against bits per pixel', x: [0.05, 16], y: [y0, y1], xlog: 1, xl: 'bits per pixel (log scale)', yl: 'PSNR (dB)', rpad: 64,
+    s: [{ p: pts, c: 'var(--c1)', t: 'SVD' }, { p: jp, c: 'var(--pt)', dots: 1, t: 'JPEG' }] });
+  const j = o.jpeg.find(x => x[0] === 30) || o.jpeg[0], jb = 8 * j[1] / N;
+  let best = null; for (const p of pts) if (p[0] <= jb && (!best || p[0] > best[0])) best = p;
+  $('rqCap').innerHTML = `<b>Quality against file size on ${o.label}.</b> <span class="c1">Blue</span>: my SVD file with 8-bit factors. <span class="cp">Magenta</span>: JPEG at quality 5 to 90${o.browser ? ' (browser encoder)' : ''}. JPEG quality ${j[0]} uses ${jb.toFixed(2)} bits per pixel for ${j[2].toFixed(1)} dB` + (best ? `; the best SVD file within that budget reaches ${best[1].toFixed(1)} dB.` : '; no SVD file is that small.');
+}
+
+/* ---------- all images table ---------- */
+async function drawAll() {
+  const head = `<thead><tr><th>Image</th><th class="n">Binary planes</th><th class="n">Gray planes</th><th class="n">PNG</th><th class="n">k at 80%</th><th class="n">PSNR</th><th class="n">SVD file</th><th class="n">JPEG q30</th></tr></thead>`;
+  const rows = {};
+  const render = () => { $('allTable').innerHTML = head + '<tbody>' + Object.keys(NAMES).map(n => rows[n] || `<tr><td data-l="Image">${NAMES[n]}</td><td colspan="7" style="color:var(--muted)">computing…</td></tr>`).join('') + '</tbody>'; };
+  render();
+  for (const name of Object.keys(NAMES)) {
+    const o = await prepare(name); await o.svdReady;
+    const N = o.w * o.h, k = Core.chooseRank(o.s, 0.8, 'sum'), q8 = Uint8Array.from(reconstruct(o, k, true), clip), j = o.jpeg.find(x => x[0] === 30);
+    const r = b => (N / b).toFixed(2) + ':1';
+    rows[name] = `<tr><td data-l="Image">${name} <span style="color:var(--muted)">${o.w}×${o.h}</span></td><td class="n c2" data-l="Binary planes">${r(o.Lb.total)}</td><td class="n c1" data-l="Gray planes">${r(o.Lg.total)}</td><td class="n cp" data-l="PNG">${r(o.png)}</td><td class="n" data-l="k at 80%">${k}</td><td class="n" data-l="PSNR">${Core.psnr(o.px, q8).toFixed(1)} dB</td><td class="n c1" data-l="SVD file">${r(Core.fileInt8(k, o.h, o.w))}</td><td class="n cp" data-l="JPEG q30">${r(j[1])}, ${j[2].toFixed(1)} dB</td></tr>`;
+    render();
+    if (name === 'noise') $('failText').textContent = `Uniform noise is the honest failure case. Every bit-plane has an entropy of at least ${Math.min(...o.Lg.planes.map(p => p.entropy)).toFixed(4)} bits per pixel, practically the maximum of 1, so my program ${o.Lg.planes.every(p => p.coder === 'raw') ? 'stores every plane raw' : 'stores almost every plane raw'} and the file is ${fmt(o.Lg.total)} bytes for ${fmt(N)} pixels: ${o.Lg.total > N ? 'slightly bigger than the image, because of the headers and flags' : 'barely smaller'}. The SVD needs k = ${k} of ${o.s.length} layers to reach 80%, and its file ratio is ${r(Core.fileInt8(k, o.h, o.w))}. Neither method can compress what has no structure, and neither can any other lossless coder.`;
+  }
+}
+
+/* ---------- switching images ---------- */
+async function show(name, custom) {
+  $('busy').style.display = 'grid';
+  const o = await prepare(name, custom);
+  img = o;
+  drawPlanes(); drawRun(); drawHuff(); drawLossless();
+  await o.svdReady;
+  if (img !== o) return;
+  const n = o.s.length; $('kSlider').max = n;
+  st.k = Math.min(n, Core.chooseRank(o.s, 0.8, 'sum')); $('kSlider').value = st.k;
+  seg($('presets'), [0.6, 0.7, 0.8, 0.9].map(q => [Core.chooseRank(o.s, q, 'sum'), Math.round(q * 100) + '%']), st.k, v => { st.k = +v; $('kSlider').value = v; drawHero(); });
+  drawHero(); drawLayers(); drawTrap(); drawStore(); drawRQ();
+  $('busy').style.display = 'none';
+}
+seg($('imgPick'), Object.keys(NAMES).map(n => [n, n === 'smooth' ? 'Gradient' : n[0].toUpperCase() + n.slice(1)]), st.name, v => show(v));
+$('upload').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  for (const b of $('imgPick').children) b.setAttribute('aria-pressed', false);
+  try { const g = grayPixels(await decode(URL.createObjectURL(f)), 256); show(null, { ...g, name: 'upload', label: 'your image', browser: true }); }
+  catch (err) { $('busy').textContent = 'That file could not be read as an image.'; }
+};
+fetch('data/baselines.json').then(r => r.json()).then(async b => { BASE = b; await show('cameraman'); drawAll(); })
+  .catch(() => { $('busy').textContent = 'Could not load the test images. Open this page through a web server.'; });
+}
+</script>
+</body>
+</html>

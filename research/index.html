@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research · Mohamed El Fellahi</title>
+<meta name="description" content="Research and project write-ups by Mohamed El Fellahi: interactive articles on image compression and 3D reconstruction, and project pages on log anomaly detection, CT data pipelines, digit recognition and Yelp data analysis.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Instrument+Sans:wght@400;500;600&display=swap">
+<style>
+/* VOICE: a quiet index of research write-ups, the table of contents of a small journal.
+   IDEA: a journal issue's contents page: newest first, each entry with its finding.
+   PICTURE: a thumbnail of the real result for the interactive articles.
+   COLOUR and TYPE: the articles' white page and near-black ink; Newsreader titles, Instrument Sans labels.
+   LAYOUT: one 860px column of entries, thumbnail left, text right; stacked on phones. */
+:root{color-scheme:light;--bg:#ffffff;--ink:#1b1b1d;--muted:#66666c;--rule:#e6e6e8;--panel:#f5f5f3;--c1:#2459d6}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#141416;--ink:#ebe9e4;--muted:#9a99a0;--rule:#2b2b30;--panel:#1c1c20;--c1:#6d9bff}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141416;--ink:#ebe9e4;--muted:#9a99a0;--rule:#2b2b30;--panel:#1c1c20;--c1:#6d9bff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.6 Newsreader,Georgia,serif;-webkit-font-smoothing:antialiased}
+main{max-width:860px;margin:0 auto;padding:clamp(36px,7vw,80px) 20px 80px}
+a{color:inherit;text-underline-offset:3px;text-decoration-color:var(--muted)}
+.ui{font-family:"Instrument Sans",system-ui,sans-serif}
+.back{font:500 14px "Instrument Sans",sans-serif;color:var(--muted);text-decoration:none}
+h1{font-size:clamp(38px,6vw,54px);font-weight:500;line-height:1.05;margin:18px 0 12px;letter-spacing:-.01em}
+.sub{font-size:20px;color:var(--muted);margin:0 0 36px;max-width:620px}
+.entry{display:grid;grid-template-columns:200px minmax(0,1fr);gap:22px;padding:26px 0;border-top:1px solid var(--rule);text-decoration:none}
+.entry:last-child{border-bottom:1px solid var(--rule)}
+.thumb{aspect-ratio:4/3;border-radius:8px;background:var(--panel);overflow:hidden;display:grid;place-items:center;font:600 34px Newsreader,serif;color:var(--muted)}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.meta{font:500 13.5px "Instrument Sans",sans-serif;color:var(--muted);margin-bottom:4px}
+.entry h2{font-size:26px;font-weight:500;line-height:1.15;margin:0 0 6px;text-wrap:balance}
+.entry:hover h2{text-decoration:underline;text-decoration-color:var(--muted);text-underline-offset:4px}
+.entry p{margin:0;color:var(--muted);font-size:17px}
+.tag{display:inline-block;font:500 12.5px "Instrument Sans",sans-serif;color:var(--c1);margin-top:8px}
+@media(max-width:600px){.entry{grid-template-columns:minmax(0,1fr);gap:12px}.thumb{aspect-ratio:16/9}}
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="../">← Mohamed El Fellahi</a>
+  <h1>Research</h1>
+  <p class="sub">Write-ups of my projects, newest first. The interactive articles run the real code in your browser, so you can change the inputs and watch the results.</p>
+
+  <a class="entry" href="image-compression/">
+    <div class="thumb"><img src="image-compression/img/cameraman.png" alt="Cameraman test image" loading="lazy"></div>
+    <div><div class="meta">Image Processing · ELTE · December 2026</div>
+      <h2>Gray code saves 10% on bit-planes, and SVD never beats JPEG</h2>
+      <p>Two image compressors built from scratch, a lossless one from Gray-coded bit-planes and a lossy one from the SVD, measured in real bytes against PNG and JPEG.</p>
+      <span class="tag">Interactive article</span></div>
+  </a>
+
+  <a class="entry" href="3d-reconstruction/">
+    <div class="thumb"><img src="3d-reconstruction/img/thumb_s1.jpg" alt="One of the reconstructed scenes" loading="lazy"></div>
+    <div><div class="meta">3D Computer Vision · ELTE · December 2026</div>
+      <h2>From a handful of phone photos to a 3D point cloud</h2>
+      <p>Calibration, features, epipolar geometry, RANSAC, triangulation, merging and bundle adjustment, each explained and most of them playable.</p>
+      <span class="tag">Interactive article</span></div>
+  </a>
+
+  <a class="entry" href="frozen-semantic-atlas.html">
+    <div class="thumb" aria-hidden="true">FSA</div>
+    <div><div class="meta">Undergraduate research · 2026</div>
+      <h2>Frozen Semantic Atlas</h2>
+      <p>Explainable log anomaly detection: a 64 × 64 log representation, a lightweight CNN, and Grad-CAM reverse mapping to inspect prediction evidence.</p></div>
+  </a>
+
+  <a class="entry" href="ct-pipeline.html">
+    <div class="thumb" aria-hidden="true">CT</div>
+    <div><div class="meta">ELTE team project · 2026 to present</div>
+      <h2>CT Dataset Pipeline</h2>
+      <p>Medical imaging data preparation: DICOM inventory, annotation parsing and identifier matching, with structured manifests and validation reports.</p></div>
+  </a>
+
+  <a class="entry" href="digit-recognition.html">
+    <div class="thumb" aria-hidden="true">0–9</div>
+    <div><div class="meta">Collaborative ML study · 2025</div>
+      <h2>Extended Digit Recognition</h2>
+      <p>Architecture and inductive bias: how MLP, CNN and autoencoder-based models learn and generalise, in a three-person study.</p></div>
+  </a>
+
+  <a class="entry" href="yelp-analysis.html">
+    <div class="thumb" aria-hidden="true">Yelp</div>
+    <div><div class="meta">Internship team project · 2025</div>
+      <h2>Yelp Data Analysis</h2>
+      <p>Analysis and recommendation experiments with Hive, Spark and Python, with team coordination, preprocessing, user analysis and business insights.</p></div>
+  </a>
+</main>
+</body>
+</html>
