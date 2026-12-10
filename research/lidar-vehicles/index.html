@@ -1,0 +1,1987 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finding vehicles in LiDAR point clouds</title>
+<meta name="claude:search" content="An interactive, Distill-style article about finding cars in LiDAR scans from the nuScenes dataset without a neural network: ground removal, bird's-eye-view clustering, L-shape box fitting, a rule-based confidence and Kalman tracking. Readers scrub real detection videos, rotate a simulated 32-beam scan in 3D, slide a car away from the sensor and watch the scan lines thin out, and compare ground models on a hill. Also a LiDAR perception explainer or course project write-up.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+
+<style>
+/* VOICE: a calm research article you can play with, first person, plain words.
+   IDEA: a Distill journal page; every figure is a small working instrument.
+   PICTURE: the real detector running on real nuScenes drives, scrubbable frame by frame.
+   COLOUR and TYPE: white page, near-black ink; ground pale blue, obstacle red, vehicle blue, laser orange, reference green. Newsreader text, Instrument Sans labels.
+   LAYOUT: 680px reading column, wide figures to 1080px, margin notes in the right gutter on wide screens. */
+:root{color-scheme:light;--bg:#ffffff;--ink:#1b1b1d;--muted:#66666c;--rule:#e6e6e8;--panel:#f5f5f3;--c1:#2459d6;--c2:#e4610f;--pt:#c0186a;--ok:#1d7a46;--gr:#9db6da;--ob:#d23b2f;--dim:#b9b9be;--car:#1b1b1d}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#141416;--ink:#ebe9e4;--muted:#9a99a0;--rule:#2b2b30;--panel:#1c1c20;--c1:#6d9bff;--c2:#ff8c47;--pt:#ff5ca8;--ok:#5fcf8f;--gr:#4d6790;--ob:#ff6a5c;--dim:#55555c;--car:#8e8e95}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141416;--ink:#ebe9e4;--muted:#9a99a0;--rule:#2b2b30;--panel:#1c1c20;--c1:#6d9bff;--c2:#ff8c47;--pt:#ff5ca8;--ok:#5fcf8f;--gr:#4d6790;--ob:#ff6a5c;--dim:#55555c;--car:#8e8e95}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.62 Newsreader,Georgia,serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+main>*{max-width:680px;margin-inline:auto;padding-inline:20px}
+main>.wide{max-width:1080px;clear:both}
+h1,h2,h3{font-weight:500;text-wrap:balance;line-height:1.12}
+h2{font-size:32px;margin:72px auto 14px;padding-top:28px;border-top:1px solid var(--rule)}
+h3{font-size:22px;margin:36px auto 8px}
+p{margin:0 auto 18px}
+ul,ol{margin:0 auto 18px}
+li{margin-bottom:6px}
+a{color:inherit;text-decoration-color:var(--muted);text-underline-offset:3px}
+.ui,figcaption,.note,button,.chip,table{font-family:"Instrument Sans",system-ui,sans-serif}
+figcaption{font-size:14px;line-height:1.5;color:var(--muted);margin-top:10px}
+figcaption b{color:var(--ink);font-weight:600}
+figure{margin:28px auto 34px}
+.c1{color:var(--c1)}.c2{color:var(--c2)}.cp{color:var(--pt)}.cg{color:var(--ok)}.co{color:var(--ob)}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px}
+p code,li code,td code{background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--panel);padding:16px 18px;border-radius:8px;overflow-x:auto;line-height:1.5;margin:10px 0 0}
+main>pre{margin:10px auto 0;max-width:640px}
+details{margin:0 auto 24px}
+summary{cursor:pointer;font:500 14px "Instrument Sans",sans-serif;color:var(--muted);padding:6px 0}
+summary:hover{color:var(--ink)}
+button,.chip{font-size:14px;font-weight:500;min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--muted)}
+button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+button:focus-visible,input:focus-visible,summary:focus-visible,.fig:focus-visible{outline:2px solid var(--c1);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--c1);height:28px}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;font:14px "Instrument Sans",sans-serif;margin-top:12px}
+.ctrl label{display:flex;gap:10px;align-items:center;flex:1 1 220px}
+.ctrl output{font-variant-numeric:tabular-nums;min-width:4.5em;font-weight:600;white-space:nowrap}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.read{font:14px/1.5 "Instrument Sans",sans-serif;background:var(--panel);border-radius:8px;padding:10px 14px;margin-top:10px;font-variant-numeric:tabular-nums}
+.hint{font-style:italic;color:var(--muted);font-size:16px;margin-bottom:10px}
+.fig{position:relative;background:var(--panel);border-radius:10px;overflow:hidden}
+.fig>canvas,.fig>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.photo{display:block;width:100%;height:auto;border-radius:8px;border:1px solid var(--rule);background:#fff}
+.note{font-size:13.5px;line-height:1.5;color:var(--muted);border-left:2px solid var(--rule);padding-left:12px;margin:0 auto 18px}
+@media(min-width:1180px){main>.note{float:right;clear:right;width:230px;margin:4px calc((100% - 680px) / 2 - 250px) 18px 0;padding-inline:12px 0}}
+.tex{overflow-x:auto}
+.katex-display{margin:14px 0 20px;overflow-x:auto;overflow-y:hidden;padding:2px 0}
+table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:600;border-bottom:1px solid var(--ink);padding:8px 10px 6px}
+td{border-bottom:1px solid var(--rule);padding:8px 10px;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap}
+.scroll{overflow-x:auto}
+.sim{display:inline-block;font:600 11.5px "Instrument Sans",sans-serif;color:var(--muted);border:1px solid var(--rule);border-radius:99px;padding:1px 8px;margin-right:6px;vertical-align:1px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){body{font-size:17px}h2{font-size:27px}.tex .katex{font-size:1.05em}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--muted)}.stack td.n{text-align:start}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main>
+
+<style>
+.top{padding-top:clamp(36px,7vw,84px)}
+.kicker{font:500 14px "Instrument Sans",sans-serif;color:var(--muted);margin-bottom:14px}
+h1{font-size:clamp(36px,6vw,54px);line-height:1.04;margin:0 0 16px;letter-spacing:-.01em}
+.sub{font-size:21px;line-height:1.45;color:var(--muted);margin:0 0 28px;max-width:640px}
+.hero{display:grid;gap:16px 22px;align-items:start}
+@media(min-width:900px){.hero{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}}
+.vwrap{position:relative;aspect-ratio:788/676;background:#fff;border-radius:10px;overflow:hidden;border:1px solid var(--rule)}
+.vwrap video{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain;background:#fff}
+.vbar{display:flex;flex-wrap:wrap;gap:8px}
+.mini{font-size:13.5px;margin-top:6px}
+.mini th{font-size:12.5px;padding:5px 6px 4px;border-bottom-color:var(--muted)}
+.mini td{padding:5px 6px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.mini td:first-child{white-space:nowrap}
+@media(max-width:480px){.mini .hs{display:none}.mini{font-size:12.5px}.mini th,.mini td{padding:5px 4px}}
+.rhead{margin-bottom:4px}
+.unsure{margin-top:8px;color:var(--muted)}
+.byline{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px 24px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:16px 20px;margin-top:34px;font:14px/1.45 "Instrument Sans",sans-serif}
+.byline div span{display:block;color:var(--muted);font-size:12.5px;margin-bottom:2px}
+.toc{font:15px/1.9 "Instrument Sans",sans-serif;margin-top:28px}
+.toc ol{margin:6px 0 0;padding-left:22px}
+.toc li{margin:0}
+.toc a{text-decoration:none}.toc a:hover{text-decoration:underline}
+</style>
+<header class="top">
+  <div class="kicker">LiDAR perception · Course homework, ELTE · Project write-up</div>
+  <h1>One formula decides which cars a LiDAR can find</h1>
+  <p class="sub">I built a vehicle detector for real nuScenes LiDAR scans from geometry alone, with no neural network. It finds 67–82&nbsp;% of the visible cars at 10–20&nbsp;m but only 6–14&nbsp;% at 40–50&nbsp;m, and the reason is the same everywhere: the laser lines spread apart with distance.</p>
+</header>
+<figure class="wide" id="hero">
+  <div class="hero">
+    <div class="vwrap"><video id="hv" muted playsinline preload="metadata" poster="img/poster-0655.jpg" aria-label="Bird's-eye view of my detector running on a real nuScenes drive"></video></div>
+    <div>
+      <div class="vbar" id="hchips" role="group" aria-label="Choose a drive"></div>
+      <div class="ctrl"><button id="hplay" aria-label="Play">Play</button><label>Frame <input type="range" id="hfr" min="0" max="217" value="60" aria-label="Frame"><output id="hfro">60</output></label></div>
+      <div class="read" id="hread" aria-live="polite">Loading the detections…</div>
+    </div>
+  </div>
+  <figcaption><b>The result on real data.</b> My detector on three nuScenes drives, seen from above (x forward, y left, in metres), one frame about every 0.1&nbsp;s, played back at half speed. Solid boxes are vehicles it reports, dashed boxes are uncertain candidates, and an arrow shows a moving car's speed. My own car is the black block. The table beside the video is read from the same run's <code>detections.csv</code>, frame by frame.</figcaption>
+</figure>
+<div class="byline">
+  <div><span>Author</span>Mohamed El Fellahi</div>
+  <div><span>Context</span>Course homework, ELTE</div>
+  <div><span>Data</span>nuScenes mini, Velodyne HDL-32E LiDAR</div>
+  <div><span>Method</span>Python, NumPy, SciPy; no neural network</div>
+  <div><span>Published</span>December 2026</div>
+</div>
+<nav class="toc" aria-label="Contents">
+  <b>Contents</b>
+  <ol>
+    <li><a href="#idea">The idea: a car is a lump of points on the road</a></li>
+    <li><a href="#lidar">What a LiDAR measures, and why distance matters</a></li>
+    <li><a href="#data">The data and three coordinate frames</a></li>
+    <li><a href="#crop">Crop and downsample</a></li>
+    <li><a href="#ground">Ground removal: why one plane is not enough</a></li>
+    <li><a href="#cluster">Clustering from above</a></li>
+    <li><a href="#box">Fitting a box to half a car</a></li>
+    <li><a href="#confidence">Vehicle or not, and how sure?</a></li>
+    <li><a href="#tracking">Tracking: who is who, and who is coming closer</a></li>
+    <li><a href="#check">Checking against the annotations</a></li>
+    <li><a href="#results">Results, failures and what I learned</a></li>
+    <li><a href="#code">Code map: which function does what</a></li>
+  </ol>
+</nav>
+
+<h2 id="idea">The idea: a car is a lump of points on the road</h2>
+<p>Imagine standing in a dark car park with 32 laser pointers taped to a stick, one above the other, and spinning around. Wherever a dot lands, you learn exactly how far away that spot is. Close to you, a parked car is covered in dots and you can see its shape. Forty metres away, only one or two dots land on it, and you cannot tell a car from a bin.</p>
+<p>That is what a LiDAR does twenty times per second. The dots thinning out with distance is the most important fact in this whole project: it explains how I group points, how tall a car looks, how many points I expect on it, and where my method stops working.</p>
+<p class="note">Colour key for my own figures: <span style="color:var(--gr)">■</span> pale blue is ground, <span class="co">red</span> is obstacle points, <span class="c1">blue boxes</span> are vehicles (solid = reported, dashed = uncertain), <span class="c2">orange</span> is the laser and my own sensor, <span class="cg">green</span> is the truth, used only for checking. Figures marked <span class="sim">simulated</span> run my LiDAR simulator; all others show real nuScenes data. The pictures my program drew itself use one colour per track.</p>
+<p>My detector answers “where are the vehicles?” one scan at a time, without any learning: cut out the area around me, remove the road, group what is left from above, fit a box to each group and score how much it looks like a vehicle. Then it follows the boxes from scan to scan to get their speeds. The dataset's own labels are read only at the very end, to check the results.</p>
+
+<style>
+.pipe{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:6px}
+.pipe a{display:block;text-decoration:none;background:var(--panel);border-radius:8px;padding:10px 10px 12px;font:13px/1.35 "Instrument Sans",sans-serif;border-top:3px solid var(--rule)}
+.pipe a:hover{border-top-color:var(--ink)}
+.pipe b{display:block;font-size:14px;margin-bottom:3px}
+.pipe span{color:var(--muted)}
+@media(max-width:760px){.pipe{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<nav class="pipe wide" aria-label="Pipeline">
+  <a href="#crop"><b>1 · Crop</b><span>50 m around me, 10 cm voxels</span></a>
+  <a href="#ground"><b>2 · Ground</b><span>find the road, remove it</span></a>
+  <a href="#cluster"><b>3 · Cluster</b><span>group points seen from above</span></a>
+  <a href="#box"><b>4 · Box</b><span>fit a rectangle to an L</span></a>
+  <a href="#confidence"><b>5 · Vehicle?</b><span>score it, give a reason</span></a>
+  <a href="#tracking"><b>6 · Track</b><span>IDs, speed, closing speed</span></a>
+  <a href="#check"><b>7 · Check</b><span>compare with the labels</span></a>
+</nav>
+
+<style>
+.stagebox{max-width:640px;margin-inline:auto}
+#stimg{margin-top:12px;aspect-ratio:634/525;object-fit:contain}
+</style>
+<figure id="stages">
+  <p class="hint">Press the four stages, then pick another drive.</p>
+  <div class="seg" id="stbtn" role="group" aria-label="Stage"></div>
+  <img class="photo" id="stimg" src="img/steps-0655-1.jpg" alt="The cropped real scan, seen from above, coloured by height" width="634" height="525">
+  <div class="vbar" id="stchips" role="group" aria-label="Drive" style="margin-top:10px"></div>
+  <div class="read" id="stread" aria-live="polite"></div>
+  <figcaption><b>The pipeline on one real scan.</b> These are the step pictures my program draws for every run, for one frame in the middle of each drive. Seen from above, x forward and y left in metres, 20 m behind to 45 m ahead; my car sits at the origin, facing right.</figcaption>
+</figure>
+
+<h2 id="lidar">What a LiDAR measures, and why distance matters</h2>
+<p>A LiDAR fires short laser pulses and times how long each echo takes to come back. Half the round trip, multiplied by the speed of light <i>c</i>, is the range <i>R</i> to the surface that reflected the pulse:</p>
+<div class="tex">$$R = \frac{c\,\Delta t}{2}$$</div>
+<p>Because each laser points in a known direction, every echo becomes one 3D point. nuScenes stores each point as <i>x, y, z</i>, <i>intensity</i> (how strong the echo was) and <i>ring</i> (which of the 32 lasers fired it). The car that recorded the data carries a Velodyne HDL-32E on its roof, about 1.84&nbsp;m above the road:</p>
+<p class="note">Sensor numbers from the <a href="https://www.mapix.com/wp-content/uploads/2018/07/97-0038_Rev-M_-HDL-32E_Datasheet_Web.pdf">HDL-32E datasheet</a>. The two angles, 1.333° and 0.33°, are the only sensor facts my code needs (<code>params.py</code>).</p>
+
+<div class="scroll">
+<table class="stack">
+  <thead><tr><th>Property</th><th>Value</th><th>Why it matters here</th></tr></thead>
+  <tbody>
+    <tr><td>Lasers stacked vertically</td><td>32</td><td>Only 32 horizontal scan lines exist in the whole scene</td></tr>
+    <tr><td>Vertical field of view</td><td>+10.7° to −30.7°</td><td>Most beams point down; 1.33° between neighbouring lines</td></tr>
+    <tr><td>Rotation rate</td><td>20&nbsp;Hz</td><td>One full turn every 50&nbsp;ms; I use every second scan (10&nbsp;Hz)</td></tr>
+    <tr><td>Horizontal step</td><td>about 0.33°</td><td>Spacing of the points along one line</td></tr>
+    <tr><td>Points after my crop</td><td>23,454–25,413</td><td>In my three step frames; one car gets tens to a few hundred</td></tr>
+  </tbody>
+</table>
+</div>
+<style>
+.viewer{height:clamp(340px,58vh,520px);touch-action:none;cursor:grab}
+.viewer:active{cursor:grabbing}
+.vstat{position:absolute;left:14px;bottom:12px;font:13px "Instrument Sans",sans-serif;color:var(--muted);pointer-events:none}
+.vtools{position:absolute;right:10px;top:10px;display:flex;gap:6px}
+.vtools button{min-height:36px;min-width:36px;padding:4px 10px;background:color-mix(in srgb,var(--bg) 85%,transparent)}
+</style>
+<figure class="wide" id="scan3d">
+  <p class="hint">Drag to rotate. The buttons change what the colours mean.</p>
+  <div class="fig viewer" id="v3" tabindex="0" aria-label="Simulated LiDAR scan in 3D, drag to rotate">
+    <canvas id="v3c"></canvas>
+    <div class="vtools"><button id="v3in" aria-label="Zoom in">+</button><button id="v3out" aria-label="Zoom out">−</button><button id="v3reset">Reset</button></div>
+    <div class="vstat" id="v3stat">Loading the scan…</div>
+  </div>
+  <div class="seg" id="v3modes" role="group" aria-label="Colour" style="margin-top:12px"></div>
+  <div class="read" id="v3read"></div>
+  <figcaption><span class="sim">simulated</span><b>One scan in 3D.</b> My simulator (<code>sim.py</code>) fires the 32 lines of an HDL-32E-like sensor at a street with parked cars, traffic, a wall, bushes, poles, a tree and a bus shelter, with 2&nbsp;cm range noise and 4&nbsp;% lost echoes. The playable 3D figures use it; every result number in this article comes from the real nuScenes runs.</figcaption>
+</figure>
+
+<h3>Points spread out with distance</h3>
+<p>Two neighbouring scan lines are Δθ = 1.33° apart. At range <i>R</i>, the gap between them on an object is</p>
+<div class="tex">$$\Delta s \approx R\,\tan\Delta\theta$$</div>
+<p>That is 0.23&nbsp;m at 10&nbsp;m, 0.47&nbsp;m at 20&nbsp;m and 0.70&nbsp;m at 30&nbsp;m. A car body between 0.25&nbsp;m and 1.5&nbsp;m above the road is crossed by 5 lines at 10&nbsp;m, 3 at 20&nbsp;m and only 1 at 35&nbsp;m. Along one line the same law holds, with the smaller horizontal step of 0.33°.</p>
+
+<figure id="spacing">
+  <p class="hint">Drag the slider to move the car away from the sensor.</p>
+  <div class="fig" id="spfig" style="height:300px"><canvas id="spc" aria-label="Side view of the 32 laser lines and a car"></canvas></div>
+  <div class="ctrl"><label>Distance <input type="range" id="spR" min="5" max="60" step="0.5" value="20"><output id="spRo">20 m</output></label>
+    <div class="seg" id="spq"><button data-r="10">10 m</button><button data-r="20">20 m</button><button data-r="35">35 m</button></div></div>
+  <div class="read" id="spread" aria-live="polite"></div>
+  <figcaption><b>The 32 scan lines seen from the side</b>, with the real HDL-32E angles and the sensor 1.84&nbsp;m above the road. Heights are stretched so the lines can be told apart. <span class="c2">Orange</span> lines hit the car. The last line of the readout is what my simulator measured on a whole car at the same distance (<code>experiments.py</code>).</figcaption>
+</figure>
+<p>Almost every design decision below follows from this formula. The clustering tolerance grows with range. The height rule forgives one missing line at the top. And the number of points I expect on a car falls roughly with <i>R</i>², because both the vertical and the horizontal gaps grow with <i>R</i>.</p>
+<p class="note">The measured top of a car can lie up to one line spacing below its real roof: at 20&nbsp;m that is almost half a metre. This one sentence fixed my biggest real-data bug (section 8).</p>
+
+<figure>
+  <img class="photo" src="img/eval-0655-pts.jpg" alt="Scatter plot of LiDAR points per annotated vehicle against range, with the model curve" loading="lazy" width="534" height="419">
+  <figcaption><b>The same law in real data.</b> Every dot is one annotated vehicle in a key frame of the parking-lot drive: its distance, and how many LiDAR points fall inside its reference box (log scale). <span style="color:#4c72b0">Blue</span> ones my detector found, <span style="color:#c44e52">red</span> ones it missed. The black line is the point model from section 8. Of the vehicles with 15 points or fewer, my detector found 30 of 625.</figcaption>
+</figure>
+
+<h2 id="data">The data and three coordinate frames</h2>
+<p>nuScenes mini is a free sample of the nuScenes dataset: ten driving scenes of about 20 seconds each. The roof LiDAR turns at 20&nbsp;Hz, and every tenth scan is a <i>key frame</i> (2&nbsp;Hz) with hand-made 3D boxes around every object. I used three scenes with very different problems: a parking lot in daylight, a wide street at night, and a construction site at an intersection. I processed every second scan (10&nbsp;Hz) and always kept the key frames: 218, 217 and 203 frames.</p>
+<pre class="ui" style="font-size:13px">nuscenes-mini/
+├── v1.0-mini/               JSON tables: scenes, scans, calibration, poses, annotations
+├── samples/LIDAR_TOP/       key frames (2 Hz, annotated)
+├── sweeps/LIDAR_TOP/        the scans in between (20 Hz in total)
+└── maps/                    drivable-area rasters (used as a map prior)</pre>
+<p style="margin-top:18px">I wrote my own small reader, <code>nusc.py</code>, with only JSON and NumPy instead of the official devkit, to understand the format. It indexes every table by its token, follows the <code>next</code> links of the roof LiDAR through key frames and sweeps in time order, and decodes each binary scan with one line, <code>np.fromfile(path, np.float32).reshape(-1, 5)</code>: an N × 5 array of x, y, z, intensity and ring.</p>
+<p>Three coordinate frames matter:</p>
+<ul>
+  <li><b>Sensor frame</b>: origin in the LiDAR. In nuScenes its x axis points to the right of the car, not forward.</li>
+  <li><b>Ego frame</b>: origin at the rear axle on the ground; x forward, y left, z up. The fixed transform from sensor to ego is the <i>extrinsic calibration</i>.</li>
+  <li><b>World frame</b>: fixed to the map. The transform from ego to world is the <i>ego pose</i>, which changes every scan as the car drives.</li>
+</ul>
+<div class="tex">$$\mathbf{p}_{\text{world}} = T_{we}\,T_{es}\,\mathbf{p}_{\text{sensor}}, \qquad T = \begin{bmatrix} R & \mathbf{t}\\ \mathbf{0}^\top & 1\end{bmatrix}$$</div>
+<p>Each <i>T</i> is a 4 × 4 matrix holding a rotation <i>R</i> (built from a quaternion) and a translation <b>t</b>. Detection happens in the ego frame, where the road lies roughly at z = 0. Tracking happens in the world frame (section 9).</p>
+<details><summary>Show the code: reading one scan (nusc.py, geom.py)</summary><pre><code>def lidar_tokens(self, name):
+    """All LIDAR_TOP scans of a scene (key frames + sweeps) in time order."""
+    sc = self.scene(name)
+    in_scene, tok = set(), sc["first_sample_token"]
+    while tok:
+        in_scene.add(tok)
+        tok = self.samples[tok]["next"]
+    r = next(r for r in self.chan["LIDAR_TOP"]
+             if r["sample_token"] == sc["first_sample_token"] and r["is_key_frame"])
+    out = []
+    while r is not None and r["sample_token"] in in_scene:
+        out.append(r["token"])
+        r = self.sd.get(r["next"]) if r["next"] else None
+    return out
+
+
+def T(self, rec):
+    return make_T(quat2rot(rec["rotation"]), np.array(rec["translation"]))
+
+
+def frame(self, token):
+    r = self.sd[token]
+    pts = np.fromfile(os.path.join(self.root, r["filename"]), dtype=np.float32).reshape(-1, 5)
+    gt = []
+    if r["is_key_frame"]:
+        for a in self.ann_of.get(r["sample_token"], []):
+            w, l, h = a["size"]
+            gt.append(GT(np.array(a["translation"]), np.array([l, w, h]), yaw_of(quat2rot(a["rotation"])),
+                         a["cat"], a["num_lidar_pts"], self.velocity(a)))
+    return Frame(pts, self.T(self.pose[r["ego_pose_token"]]), self.T(self.calib[r["calibrated_sensor_token"]]),
+                 r["timestamp"] * 1e-6, bool(r["is_key_frame"]), gt, os.path.basename(r["filename"]))
+
+
+def quat2rot(q):
+    w, x, y, z = np.array(q) / np.linalg.norm(q)
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def make_T(R=None, t=None):
+    T = np.eye(4)
+    if R is not None:
+        T[:3, :3] = R
+    if t is not None:
+        T[:3, 3] = t
+    return T
+
+
+def tf(T, pts):
+    """Apply a 4x4 transform to (N,3) points."""
+    return pts @ T[:3, :3].T + T[:3, 3]</code></pre></details>
+
+<h2 id="crop">Crop and downsample</h2>
+<p>Before any detection, <code>detect.py</code> moves the scan into the ego frame and shrinks it in three steps:</p>
+<ol>
+  <li><b>Crop.</b> Keep points within 50&nbsp;m of the sensor horizontally and between −3&nbsp;m and +5&nbsp;m in height. Beyond 50&nbsp;m a car has too few points to judge anyway.</li>
+  <li><b>Remove my own car.</b> The LiDAR also hits the roof of the recording car, so a box around it (x from −1.6 to 3.6&nbsp;m, |y| &lt; 1.2&nbsp;m) is cut out.</li>
+  <li><b>Voxel downsampling.</b> Space is divided into 10&nbsp;cm cubes, and the points in each cube are replaced by their average. Near objects have hundreds of redundant points; this bounds the work without changing any shape. On my simulated scan, 25,034 points become 16,135 voxels.</li>
+</ol>
+<p class="note">The code remembers which voxel each original point fell into (<code>inv</code>). Every label found on the voxels is copied back to all original points, so counts and pictures always use the full scan.</p>
+<details><summary>Show the code: crop, voxel and the per-scan pipeline (detect.py)</summary><pre><code>def crop(pts, s, p):
+    """Keep points within the ROI and remove the returns from my own car."""
+    r = np.hypot(pts[:, 0] - s[0], pts[:, 1] - s[1])
+    keep = (r &lt; p.roi) &amp; (pts[:, 2] &gt; p.z_lo) &amp; (pts[:, 2] &lt; p.z_hi)
+    me = ((pts[:, 0] &gt; p.ego_x[0]) &amp; (pts[:, 0] &lt; p.ego_x[1]) &amp;
+          (pts[:, 1] &gt; p.ego_y[0]) &amp; (pts[:, 1] &lt; p.ego_y[1]))
+    return keep &amp; ~me
+
+
+def voxel(pts, size):
+    """Average the points of each voxel. inv[i] = voxel of point i."""
+    keys = np.floor(pts[:, :3] / size).astype(np.int64)
+    _, inv, n = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+    inv = inv.ravel()
+    sums = np.zeros((n.size, pts.shape[1]))
+    np.add.at(sums, inv, pts)
+    return sums / n[:, None], inv
+
+
+def detect(fr, p, road_map=None):
+    t0 = time.perf_counter()
+    # 1. sensor -&gt; ego frame, crop, downsample
+    pts = fr.pts.astype(np.float64)
+    pts = np.column_stack([tf(fr.T_es, pts[:, :3]), pts[:, 3:]])
+    s = fr.T_es[:2, 3].copy()                       # sensor position
+    keep = crop(pts, s, p)
+    pts = pts[keep]
+    down, inv = voxel(pts[:, :4], p.voxel)
+    t1 = time.perf_counter()
+
+    # 2. ground
+    h, is_ground, obst = remove_ground(down, p)
+    t2 = time.perf_counter()
+
+    # 3. clusters
+    clusters = merge(cluster_layers(down, h, obst, s, p), down, s)
+    lab = np.full(len(down), NOISE)
+    lab[is_ground] = GROUND
+    lab[~is_ground &amp; (h &gt;= p.top)] = HIGH
+    for k, c in enumerate(clusters):
+        lab[c] = k
+    lab = lab[inv]                                   # label of every cropped point
+    t3 = time.perf_counter()
+
+    # 4. box + features per cluster
+    dets = []
+    for k, c in enumerate(clusters):
+        idx = np.flatnonzero(lab == k)
+        xy, hc = down[c, :2], h[c]
+        b = fit_box(xy)
+        r = float(np.min(np.linalg.norm(pts[idx, :2] - s, axis=1)))
+        d = Det(idx, b, r, len(idx), len(np.unique(pts[idx, 4])), float(hc.max()), float(hc.min()),
+                n_expected(r, p))
+        if road_map is not None:
+            cw = tf(fr.T_we, np.array([[b["cx"], b["cy"], 0.0]]))[0, :2]
+            d.road = float(road_map.dist(cw[None])[0])
+        d.roof = roofline(xy, hc, b)
+        low = hc &lt; 1.0                    # lower body is seen from the side
+        d.edge = edge_ratio(xy[low], b) if low.sum() &gt;= 10 else edge_ratio(xy, b)
+        d.face = face_angle(b, s)
+        dets.append(d)
+
+    # 5. occlusion, score, complete the box
+    o = lab &gt;= NOISE
+    occlusion(dets, pts[o, :2], np.linalg.norm(pts[o, :2] - s, axis=1), lab[o], s)
+    for d in dets:
+        score(d, p)
+        if d.conf &gt; 0 and d.label == "car":
+            d.full = complete(d.box, s)
+    t4 = time.perf_counter()
+
+    return Result(frame=fr, pts=pts, lab=lab, n_raw=int(keep.sum()), s=s, dets=dets,
+                  times=dict(preprocess=t1 - t0, ground=t2 - t1, cluster=t3 - t2, classify=t4 - t3))</code></pre></details>
+
+<h2 id="ground">Ground removal: why one plane is not enough</h2>
+<p>The road is the largest object in every scan. Left in, it would connect every car to every other car, so it goes first. The output of this stage is each point's <b>height above the estimated ground</b>, <i>h</i>. Points with <i>h</i> &lt; 0.25&nbsp;m are ground; points more than 4.2&nbsp;m above it are tree tops or buildings and are ignored.</p>
+<p><b>Method A: one RANSAC plane.</b> Take three random points from the lowest 40&nbsp;% of the scan, fit a plane through them, and count how many low points lie within 15&nbsp;cm of it. Repeat 200 times, keep the best plane and refine it by least squares. Planes steeper than about 25° are rejected, so a wall can never win.</p>
+<div class="tex">$$h = z - (a\,x + b\,y + c)$$</div>
+<p><b>Method B: a slope-limited grid</b> (my default). Split the ground into 1.5&nbsp;m × 1.5&nbsp;m cells and take a robust low point <i>z</i><sub>low</sub> in each: the 4th-lowest point, not the lowest. Then let the ground of a cell be at most 8&nbsp;% per metre higher than the ground of any neighbour <i>c′</i> up to 3 cells (4.5&nbsp;m) away, where <i>d<sub>cc′</sub></i> is the distance between the two cells:</p>
+<div class="tex">$$\begin{aligned} g(c) &= \min\Big(z_{\text{low}}(c),\; \min_{c'}\big[z_{\text{low}}(c') + 0.08\,d_{cc'}\big]\Big)\\ h &= z - g(c)\end{aligned}$$</div>
+<p class="note">The 4th-lowest point is a fix for a real bug on nuScenes: with the plain minimum, a handful of bad returns under the road made a 15 × 15&nbsp;m patch of road look like an obstacle.</p>
+<p>Both ideas in method B fix a real failure. A cell completely covered by a parked car has its lowest point on the car's body; the slope limit pulls it down to the road visible next to the car. And a few spurious returns <i>below</i> the road (reflections) pull the minimum of a cell down and turn the road around it into “obstacles”.</p>
+
+<style>
+#hill .fig{height:230px}
+#hill .fig+.fig{margin-top:8px;height:300px}
+.lbl{position:absolute;left:12px;top:8px;font:12.5px "Instrument Sans",sans-serif;color:var(--muted);pointer-events:none}
+</style>
+<figure class="wide" id="hill">
+  <p class="hint">Switch between the two ground models and watch the uphill road.</p>
+  <div class="seg" id="hillbtn" role="group" aria-label="Ground model" style="margin-bottom:12px"></div>
+  <div class="fig"><canvas id="hillside" aria-label="Side view of the road and the estimated ground"></canvas><span class="lbl">Side view, points within 8 m of the road centre; heights stretched</span></div>
+  <div class="fig"><canvas id="hillbev" aria-label="Bird's-eye view with ground and obstacle points"></canvas><span class="lbl">Seen from above</span></div>
+  <div class="read" id="hillread" aria-live="polite"></div>
+  <figcaption><span class="sim">simulated</span><b>A road that starts climbing at 8&nbsp;% just ahead of me.</b> The black line is the ground each method estimates under the middle of the road; the <span class="cg">green dashed</span> line is the true road. Points are <span style="color:var(--gr)">pale blue</span> when called ground and <span class="co">red</span> when they end up in a cluster. Boxes are the detections of that run.</figcaption>
+</figure>
+<p>A single plane fits the flat part near me, so the climbing road rises above it and becomes an obstacle, and the cars standing on the slope lose their lower half to the “ground”. Over the whole 40-frame simulated hill, the single plane drops recall from <b>0.81</b> to <b>0.60</b> and precision from <b>0.84</b> to <b>0.65</b>. A plane is fine exactly where the road really is one plane, which is why I kept it as an option (<code>--ground ransac</code>).</p>
+<details><summary>Show the code: both ground models (ground.py)</summary><pre><code>def ransac(pts, p):
+    """One plane for the whole scan."""
+    rng = np.random.default_rng(0)
+    low = pts[pts[:, 2] &lt; np.percentile(pts[:, 2], 40)]    # road is at the bottom
+    best, best_n = None, -1
+    for _ in range(p.rs_iter):
+        a, b, c = low[rng.choice(len(low), 3, replace=False), :3]
+        n = np.cross(b - a, c - a)
+        if np.linalg.norm(n) &lt; 1e-6:
+            continue
+        n /= np.linalg.norm(n)
+        if abs(n[2]) &lt; 0.9:                # steeper than ~25 deg = wall
+            continue
+        d = -n @ a
+        k = np.sum(np.abs(low[:, :3] @ n + d) &lt; p.rs_dist)
+        if k &gt; best_n:
+            best, best_n = (n, d), k
+    n, d = best
+    # least squares on the inliers: z = a x + b y + c
+    inl = low[np.abs(low[:, :3] @ n + d) &lt; p.rs_dist]
+    A = np.column_stack([inl[:, 0], inl[:, 1], np.ones(len(inl))])
+    a, b, c = np.linalg.lstsq(A, inl[:, 2], rcond=None)[0]
+    return pts[:, 2] - (a * pts[:, 0] + b * pts[:, 1] + c)
+
+
+def grid(pts, p):
+    """Slope-limited grid: robust low point per cell, then a cell may be at most
+    slope * distance higher than any neighbour (fixes cells covered by a car)."""
+    ij = np.floor(pts[:, :2] / p.cell).astype(np.int64)
+    ij -= ij.min(axis=0)
+    H, W = ij.max(axis=0) + 1
+
+    # 4th lowest z per cell (one bad return below the road must not pull it down)
+    cid = ij[:, 0] * W + ij[:, 1]
+    order = np.lexsort((pts[:, 2], cid))
+    cs = cid[order]
+    first = np.flatnonzero(np.r_[True, cs[1:] != cs[:-1]])
+    count = np.diff(np.r_[first, len(cs)])
+    pick = first + np.minimum(p.k_low, count - 1)
+    zlow = np.full(H * W, np.inf)
+    zlow[cs[first]] = pts[order[pick], 2]
+    zlow = zlow.reshape(H, W)
+
+    # slope limit
+    k = p.nb
+    g = zlow.copy()
+    pad = np.pad(zlow, k, constant_values=np.inf)
+    for di in range(-k, k + 1):
+        for dj in range(-k, k + 1):
+            if di or dj:
+                nbr = pad[k + di:k + di + H, k + dj:k + dj + W]
+                g = np.minimum(g, nbr + p.slope * p.cell * np.hypot(di, dj))
+
+    # empty cells: take the value of a wider neighbourhood
+    empty = ~np.isfinite(g)
+    if empty.any():
+        fill = minimum_filter(np.where(empty, 1e6, g), size=7, mode="nearest")
+        g = np.where(empty, fill, g)
+        g[g &gt; 1e5] = 0.0
+    return pts[:, 2] - g[ij[:, 0], ij[:, 1]]
+
+
+def remove_ground(pts, p):
+    h = ransac(pts, p) if p.ground == "ransac" else grid(pts, p)
+    is_ground = h &lt; p.g_th
+    obst = ~is_ground &amp; (h &lt; p.top)
+    return h, is_ground, obst</code></pre></details>
+
+<h2 id="cluster">Clustering from above</h2>
+<p>What is left after the ground is gone must be grouped into objects. I look at it from above (bird's-eye view), collapse the points onto a 0.15&nbsp;m grid, and link two occupied cells if they are closer than a tolerance τ. Every connected group of cells is one cluster, and clusters with fewer than 5 points are dropped. This is DBSCAN with a minimum of one neighbour, with one twist: the tolerance grows with the range <i>R</i>, because the gaps between points do.</p>
+<div class="tex">$$\begin{aligned} \tau(R) &= \min\big(1.2,\; 0.55 + 0.012\,R\big)\\ \text{link if } \lVert \mathbf{c}_i - \mathbf{c}_j \rVert &< \tfrac{1}{2}(\tau_i + \tau_j)\end{aligned}$$</div>
+<style>
+#clfig{height:clamp(260px,34vw,360px)}
+</style>
+<figure class="wide" id="clus">
+  <p class="hint">Try the four tolerances. Each colour is one cluster; rings mark the mistakes.</p>
+  <div class="seg" id="clbtn" role="group" aria-label="Tolerance" style="margin-bottom:12px"></div>
+  <div class="fig" id="clfig"><canvas id="clc" aria-label="Clusters of a simulated scan seen from above"></canvas></div>
+  <div class="read" id="clread" aria-live="polite"></div>
+  <figcaption><span class="sim">simulated</span><b>The first clustering step on the scan from section 2</b>, recomputed live in your browser with the same rule as <code>components()</code>: the 876 occupied 0.15&nbsp;m cells of the body layer, 15&nbsp;m behind me to 45&nbsp;m ahead. I know which simulated object each cell came from, so the readout can count cars that fall apart (<span class="cp">split</span>) and clusters that swallow several objects (<span class="c2">merged</span>).</figcaption>
+</figure>
+<p>No single fixed tolerance works: a small one breaks cars into pieces, a large one glues neighbours together. The growing tolerance gets close, and two later steps fix what is left. Five decisions make the clustering work on real data:</p>
+<ol>
+  <li><b>Cluster from above.</b> A car is one connected footprint on the ground, while in 3D its points can have large vertical gaps: dark windows return little light.</li>
+  <li><b>Let the tolerance grow with range</b>, as in the formula above.</li>
+  <li><b>Cluster the body layer first.</b> Only points 0.25–2.0&nbsp;m above the ground form clusters. A higher point joins a cluster only if one of its points lies within 0.4&nbsp;m sideways and at most 1.2&nbsp;m lower, repeated up to four times. A tree over a parked car stays separate instead of turning the car into a 5&nbsp;m tall “tree”.</li>
+  <li><b>Split clusters too big for one vehicle.</b> Longer than 6.5&nbsp;m but lower than 2.6&nbsp;m, or wider than 3.2&nbsp;m: re-cluster with a tight 0.25&nbsp;m tolerance, and accept the split only if it gives at least two real parts (each ≥ 20&nbsp;% of the points and ≥ 1.5&nbsp;m long). This separates cars parked bumper to bumper, like the merged pair in the figure.</li>
+  <li><b>Merge pieces on one line of sight.</b> With 1.33° between lines, a bonnet seen head-on often gets no points, so the bumper and the windscreen look like two objects, one behind the other. They are merged if their angle ranges overlap by at least 60&nbsp;%, the gap between them is at most 1.8&nbsp;m, and the union is still car-sized (at most 5.8 × 2.6&nbsp;m). In the figure it rejoins the bumper and the windscreen of the car behind me.</li>
+</ol>
+<p class="note">The split threshold matters: an earlier version split anything wider than 2.8&nbsp;m and shredded 2.9&nbsp;m wide trucks into pieces.</p>
+<details><summary>Show the code: grid clustering (cluster.py)</summary><pre><code>def bev_cells(xy):
+    keys = np.floor(xy / CELL).astype(np.int64)
+    u, inv = np.unique(keys, axis=0, return_inverse=True)
+    return (u + 0.5) * CELL, inv.ravel()
+
+
+def components(c, tol):
+    """Cells i, j are linked if closer than (tol_i + tol_j) / 2."""
+    n = len(c)
+    pairs = cKDTree(c).query_pairs(r=float(np.max(tol)), output_type="ndarray")
+    if len(pairs):
+        d = np.linalg.norm(c[pairs[:, 0]] - c[pairs[:, 1]], axis=1)
+        pairs = pairs[d &lt; 0.5 * (tol[pairs[:, 0]] + tol[pairs[:, 1]])]
+    if len(pairs):
+        g = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(n, n))
+    else:
+        g = coo_matrix((n, n))
+    return connected_components(g, directed=False)[1]
+
+
+def cluster(xy, s, p):
+    """Label per point (0..K-1), -1 = cluster too small."""
+    if len(xy) == 0:
+        return np.zeros(0, dtype=int)
+    c, inv = bev_cells(xy)
+    r = np.linalg.norm(c - s, axis=1)
+    tol = np.clip(p.tol0 + p.tol_r * r, p.tol0, p.tol_max)
+    lab = components(c, tol)[inv]
+    ids, n = np.unique(lab, return_counts=True)
+    lab[np.isin(lab, ids[n &lt; p.min_pts])] = -1
+    good = np.unique(lab[lab &gt;= 0])                  # renumber 0..K-1
+    new = -np.ones(lab.max() + 2, dtype=int)
+    new[good] = np.arange(len(good))
+    return np.where(lab &gt;= 0, new[lab], -1)</code></pre></details>
+<details><summary>Show the code: body layer, split and merge (cluster.py)</summary><pre><code>def cluster_layers(pts, h, obst, s, p):
+    """Cluster the body layer first; higher points join a cluster only if a cluster
+    point is within 0.4 m sideways and at most 1.2 m lower (keeps tree tops off cars)."""
+    o = np.flatnonzero(obst)
+    body, high = o[h[o] &lt; BODY], o[h[o] &gt;= BODY]
+    lab = np.full(len(pts), -1)
+    lab[body] = cluster(pts[body, :2], s, p)
+    n_body = lab.max() + 1
+
+    for _ in range(4):                               # grow upwards in up to 4 passes
+        have = np.flatnonzero(lab &gt;= 0)
+        if len(high) == 0 or len(have) == 0:
+            break
+        dist, nn = cKDTree(pts[have, :2]).query(pts[high, :2], k=8, distance_upper_bound=0.4)
+        found = np.isfinite(dist)
+        nn = np.where(found, nn, 0)
+        ok = found &amp; (h[high][:, None] - h[have[nn]] &lt;= 1.2)
+        hit = ok.any(axis=1)
+        if not hit.any():
+            break
+        j = np.argmax(ok, axis=1)
+        sel = np.flatnonzero(hit)
+        lab[high[sel]] = lab[have[nn[sel, j[sel]]]]
+        high = high[~hit]
+
+    clusters = [np.flatnonzero(lab == k) for k in range(n_body)]
+    if len(high):                                    # unattached high points: own clusters
+        lh = cluster(pts[high, :2], s, p)
+        clusters += [high[lh == k] for k in range(lh.max() + 1)]
+    out = []
+    for c in clusters:
+        out += split(c, pts, h, p)
+    return [c for c in out if len(c) &gt;= p.min_pts]
+
+
+def split(idx, pts, h, p):
+    """Too long (but car-high) or too wide: two vehicles side by side? Re-cluster with 0.25 m."""
+    if len(idx) &lt; 2 * p.min_pts:
+        return [idx]
+    b = fit_box(pts[idx, :2])
+    if not ((b["l"] &gt; 6.5 and h[idx].max() &lt; 2.6) or b["w"] &gt; 3.2):
+        return [idx]
+    c, inv = bev_cells(pts[idx, :2])
+    sub = components(c, np.full(len(c), 0.25))[inv]
+    parts = [idx[sub == k] for k in np.unique(sub)]
+    # accept only if &gt;= 2 real parts (&gt;= 20 % of the points and &gt;= 1.5 m long)
+    big = [q for q in parts if len(q) &gt;= 0.2 * len(idx) and fit_box(pts[q, :2])["l"] &gt;= 1.5]
+    if len(big) &lt; 2:
+        return [idx]
+    rest = [q for q in parts if not any(q is x for x in big) and len(q) &gt;= p.min_pts]
+    return big + rest
+
+
+def merge(clusters, pts, s):
+    """Merge pieces one behind the other on the same line of sight (bumper + windscreen,
+    the bonnet between them got no points) if the union is still car-sized."""
+    if len(clusters) &lt; 2:
+        return clusters
+    A = []
+    for c in clusters:
+        rel = pts[c, :2] - s
+        az = np.unwrap(np.arctan2(rel[:, 1], rel[:, 0]))
+        r = np.hypot(rel[:, 0], rel[:, 1])
+        A.append((az.min(), az.max(), r.min(), r.max()))
+    a0, a1, r0, r1 = np.array(A).T
+    overlap = np.minimum(a1[:, None], a1) - np.maximum(a0[:, None], a0)
+    narrow = np.minimum((a1 - a0)[:, None], a1 - a0) + 1e-3
+    gap = np.maximum(r0 - r1[:, None], r0[:, None] - r1)
+    mid = (a0 + a1) / 2
+    cand = (overlap / narrow &gt;= 0.6) &amp; (gap &lt;= 1.8) &amp; (gap &gt;= -0.3) &amp; (np.abs(mid[:, None] - mid) &lt; np.pi)
+    cand = np.triu(cand, 1)
+
+    owner = list(range(len(clusters)))
+    parts = {i: [clusters[i]] for i in range(len(clusters))}
+
+    def root(i):
+        while owner[i] != i:
+            i = owner[i]
+        return i
+
+    for i, j in sorted(zip(*np.nonzero(cand)), key=lambda ij: gap[ij[0], ij[1]]):   # closest first
+        ri, rj = root(i), root(j)
+        if ri == rj:
+            continue
+        b = fit_box(pts[np.concatenate(parts[ri] + parts[rj]), :2])
+        if b["l"] &gt; 5.8 or b["w"] &gt; 2.6:
+            continue
+        owner[rj] = ri
+        parts[ri] = parts[ri] + parts.pop(rj)
+    return [np.concatenate(v) for v in parts.values()]</code></pre></details>
+
+<h2 id="box">Fitting a box to half a car</h2>
+<p>Each cluster gets an oriented rectangle, seen from above. This is harder than it sounds, because the laser only sees the sides of a car that face it. The points form an “L” (a corner) or an “I” (one face), never a filled rectangle, and a plain bounding box or the main direction of the points (PCA) often picks the wrong heading.</p>
+<p><b>L-shape fitting</b> (search-based rectangle fitting with the <i>closeness</i> criterion, after <a href="https://shawxiaozhang.github.io/slides/2017_IV_slides.pdf">Zhang et al. 2017</a>) tries every heading θ from 0° to 89° in 1° steps. For each one it projects the points onto the two box axes <b>e</b><sub>1</sub>(θ) and <b>e</b><sub>2</sub>(θ), builds the tightest rectangle, and scores how close the points lie to its edges:</p>
+<div class="tex">$$\text{score}(\theta) = \sum_i \frac{1}{\max\big(d_i(\theta),\; d_0\big)}$$</div>
+<p>Here <i>d</i><sub><i>i</i></sub>(θ) is the distance from point <i>i</i> to the nearest edge of the tightest rectangle with heading θ, measured along the two axes, and <i>d</i><sub>0</sub> = 5&nbsp;cm stops one point lying exactly on an edge from dominating. The heading whose edges hug the points best wins; the longer side becomes the length.</p>
+<style>
+.lgrid{display:grid;gap:8px}
+.lgrid .fig{height:300px}
+@media(min-width:900px){.lgrid{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}.lgrid .fig{height:340px}}
+</style>
+<figure class="wide" id="lshape">
+  <p class="hint">Turn the car and move it away. Drag across the score curve to try other headings.</p>
+  <div class="seg" id="lspre" role="group" aria-label="Presets" style="margin-bottom:12px"></div>
+  <div class="lgrid">
+    <div class="fig"><canvas id="lsc" aria-label="Simulated points on one car and the fitted boxes, seen from above"></canvas><span class="lbl">Seen from above, 1 m grid</span></div>
+    <div class="fig" style="touch-action:none;cursor:ew-resize"><canvas id="lss" aria-label="Closeness score for every heading"></canvas><span class="lbl">Closeness score for each heading</span></div>
+  </div>
+  <div class="ctrl"><label>Heading <input type="range" id="lsyaw" min="0" max="179" value="35"><output id="lsyawo">35°</output></label><label>Distance <input type="range" id="lsR" min="6" max="40" step="0.5" value="30"><output id="lsRo">30 m</output></label></div>
+  <div class="read" id="lsread" aria-live="polite"></div>
+  <figcaption><span class="sim">simulated</span><b>L-shape fitting on one car</b>, re-simulated in your browser with a JavaScript port of my simulator and of <code>lshape()</code>, <code>fit_box()</code> and <code>complete()</code>; for the same car they give the same points and boxes as the Python code. <span class="cg">Green</span>: the true car. <span class="cp">Magenta</span>: the box fitted to the visible points. <span class="c1">Blue dashed</span>: the box after completion. The arrow points back to the sensor.</figcaption>
+</figure>
+<h3>Completing the hidden side</h3>
+<p>The box around the visible points covers only what was seen, so its centre sits too close to the sensor. If the visible extent is shorter than a typical car (4.2 × 1.75&nbsp;m), I grow the box <b>away from the sensor</b>, into the side nobody can see. If the visible length is below 2.7&nbsp;m, only the front or the rear is visible: that face is the car's width, and the car must extend along the line of sight. Try the “rear only” preset above.</p>
+<p>This is an estimate, not a measurement, but it pays off on real data. The centre of the visible points sits 0.64–0.87&nbsp;m too close to the sensor on average in the three nuScenes drives; after completion the bias is −0.20 to +0.12&nbsp;m (section 10).</p>
+<details><summary>Show the code: L-shape fitting and completion (box.py)</summary><pre><code>def lshape(xy, d0=0.05):
+    """Best heading index: the rectangle whose edges lie closest to the points
+    (closeness criterion, Zhang et al. 2017)."""
+    xy = xy - xy.mean(axis=0)
+    c1, c2 = xy @ E1, xy @ E2
+    d1 = np.minimum(c1.max(0) - c1, c1 - c1.min(0))
+    d2 = np.minimum(c2.max(0) - c2, c2 - c2.min(0))
+    score = (1.0 / np.maximum(np.minimum(d1, d2), d0)).sum(0)
+    return int(np.argmax(score))
+
+
+def fit_box(xy):
+    """dict(cx, cy, l, w, yaw), l &gt;= w, yaw along the length."""
+    m = xy.mean(axis=0)
+    if len(xy) &lt; 3:
+        return dict(cx=m[0], cy=m[1], l=0.1, w=0.1, yaw=0.0)
+    k = lshape(xy)
+    e1, e2 = E1[:, k], E2[:, k]
+    a, b = (xy - m) @ e1, (xy - m) @ e2
+    c = m + e1 * (a.min() + a.max()) / 2 + e2 * (b.min() + b.max()) / 2
+    la, lb = a.max() - a.min(), b.max() - b.min()
+    if la &gt;= lb:
+        return dict(cx=c[0], cy=c[1], l=la, w=lb, yaw=float(np.arctan2(e1[1], e1[0])))
+    return dict(cx=c[0], cy=c[1], l=lb, w=la, yaw=float(np.arctan2(e2[1], e2[0])))
+
+
+def complete(box, s, L=4.2, W=1.75):
+    """Grow a partly seen box to car size, away from the sensor s."""
+    b = dict(box)
+    u = np.array([np.cos(b["yaw"]), np.sin(b["yaw"])])
+    v = np.array([-u[1], u[0]])
+    los = np.array([b["cx"], b["cy"]]) - s
+    # only front/rear seen: the car's length is along the line of sight
+    if b["l"] &lt; 2.7 and abs(los @ v) &gt; abs(los @ u):
+        b["l"], b["w"], b["yaw"] = b["w"], b["l"], b["yaw"] + np.pi / 2
+        u = np.array([np.cos(b["yaw"]), np.sin(b["yaw"])])
+        v = np.array([-u[1], u[0]])
+    c = np.array([b["cx"], b["cy"]])
+    if b["l"] &lt; L:
+        c = c + u * np.sign(los @ u + 1e-9) * (L - b["l"]) / 2
+        b["l"] = L
+    if b["w"] &lt; W:
+        c = c + v * np.sign(los @ v + 1e-9) * (W - b["w"]) / 2
+        b["w"] = W
+    b["cx"], b["cy"] = c
+    return b</code></pre></details>
+
+<h2 id="confidence">Vehicle or not, and how sure?</h2>
+<p>Now every cluster has a box, but most clusters are not vehicles: walls, bushes, poles, people, barriers. <code>classify.py</code> gives each cluster a set of <b>factors between 0 and 1</b>, most of them trapezoids: 0 outside a plausible range, rising to 1 inside it.</p>
+<div class="tex">$$\operatorname{trap}(x;\,a,b,c,d) = \begin{cases} 0 & x \le a \text{ or } x \ge d\\ \frac{x-a}{b-a} & a < x < b\\ 1 & b \le x \le c\\ \frac{d-x}{d-c} & c < x < d\end{cases}$$</div>
+<p>The confidence is a product, so one clearly failed test pulls it down. All factors are stored with each detection, and that is how the method can say <i>why</i> it is unsure:</p>
+<div class="tex">$$\begin{aligned} \text{conf} &= \text{size} \times \big(0.35 + 0.65\, s_{\text{points}}\big)\\ \text{size} &= f_{\text{length}}\, f_{\text{width}}\, f_{\text{height}}\, f_{\text{bottom}} \cdots f_{\text{map}}\end{aligned}$$</div>
+<div class="scroll">
+<table class="stack">
+  <thead><tr><th>Factor</th><th>Full score when</th><th>Physical reason</th></tr></thead>
+  <tbody>
+    <tr><td>Length</td><td>3.2–5.6&nbsp;m car; 7–12.5&nbsp;m large vehicle taller than 2.6&nbsp;m (at most 0.8); 1.55–2.6&nbsp;m if only the front or rear is seen (at most 0.6)</td><td>Sizes of real vehicles, and partial views</td></tr>
+    <tr><td>Width</td><td>up to 2.7&nbsp;m, falling to 0 at 3.3&nbsp;m</td><td>Wider means merged objects</td></tr>
+    <tr><td>Height</td><td>top at least 1.4&nbsp;m minus one line spacing, at most 2.3&nbsp;m; trucks and buses up to about 4.3&nbsp;m (at most 0.85)</td><td>The measured top is biased low by up to <i>R</i>&nbsp;tan&nbsp;1.33°</td></tr>
+    <tr><td>Bottom gap</td><td>lowest point at most 0.6&nbsp;m above the ground, plus one line spacing (plus 0.4&nbsp;m if occluded)</td><td>Vehicles stand on the road; tree tops do not</td></tr>
+    <tr><td>Points</td><td>at least 30&nbsp;% of the points expected at this range; ×0.6 if only one scan line</td><td>Too few: occluded, dark, or not a vehicle</td></tr>
+    <tr><td>Roofline</td><td>the top is ≥ 0.25&nbsp;m higher than one end (else ×0.35)</td><td>A cabin rises above bonnet and boot; walls are flat</td></tr>
+    <tr><td>Edge ratio</td><td>≥ 55&nbsp;% of the lower-body points lie on the box outline</td><td>A car is seen from outside; a bush fills its footprint</td></tr>
+    <tr><td>Map</td><td>within 0.5&nbsp;m of the nuScenes drivable area</td><td>Vehicles stand on drivable ground</td></tr>
+    <tr><td>Tall but short, grazing face</td><td>×0.5 if over 2.6&nbsp;m tall but under 5.5&nbsp;m long, or thinner than 0.3&nbsp;m and seen at under 35°</td><td>Bus ends, building pieces, wall pieces between occluders</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note"><b>The most instructive fix.</b> At first, real cars were rejected because their measured height was only 0.9–1.1&nbsp;m. The cause is geometry: at 20&nbsp;m the lines are 0.47&nbsp;m apart, so the highest line on a car can pass almost half a metre below its roof. Making the minimum height depend on range raised recall on nuScenes from about 0.30 to about 0.50 during development.</p>
+
+<p style="margin-top:18px">The points factor uses the spacing formula from section 2 twice, vertically and horizontally, for a nominal visible car surface of <i>W</i><sub>vis</sub> = 2.5&nbsp;m by <i>H</i><sub>vis</sub> = 1.1&nbsp;m:</p>
+<div class="tex">$$\begin{aligned} N_{\text{exp}}(R) &\approx \frac{W_{\text{vis}}}{R\,\tan\Delta\varphi}\cdot\frac{H_{\text{vis}}}{R\,\tan\Delta\theta}\\ s_{\text{points}} &= \operatorname{clip}\Big(\frac{N/N_{\text{exp}} - 0.04}{0.26},\ 0,\ 1\Big)\end{aligned}$$</div>
+p>Several factors have a floor (points 0.35, edge 0.4, map 0.15), so weak evidence lowers the confidence without zeroing it; only failed size checks can push it to 0. The floor also explains why a car seen only from the rear can never score more than 0.6.</p>
+
+<style>
+#cffig{height:clamp(280px,40vw,380px);touch-action:pan-y}
+</style>
+<figure class="wide" id="conf">
+  <p class="hint">Move the threshold, switch drives, and hover or tap a dot for its numbers.</p>
+  <div class="vbar" id="cfchips" role="group" aria-label="Drive" style="margin-bottom:12px"></div>
+  <div class="fig" id="cffig"><canvas id="cfc" aria-label="Scatter of candidate clusters: distance against number of points"></canvas></div>
+  <div class="ctrl"><label>Report threshold <input type="range" id="cfth" min="0.15" max="0.9" step="0.05" value="0.35"><output id="cftho">0.35</output></label></div>
+  <div class="read" id="cfread" aria-live="polite"></div>
+  <figcaption><b>Every candidate cluster of a real drive</b>, all frames together (1,800 drawn at random): its distance, its number of points on a log scale, and its confidence. Dots at or above the threshold are reported as vehicles (<span class="c1">blue</span>), the others stay <span style="color:var(--muted)">grey</span>. The black line is <i>N</i><sub>exp</sub>(<i>R</i>); the dotted one is 30&nbsp;% of it, below which the points factor starts to fall.</figcaption>
+</figure>
+<p>Each detection also gets a <b>label</b> (car or large vehicle) and <b>flags</b> that name its weakest point, such as <code>few points (12, expect ~40)</code>, <code>1 scan line: height unreliable</code>, <code>partly occluded</code>, <code>flat top line: wall/fence?</code> or <code>off drivable area (2.3 m)</code>. A cluster counts as <b>partly occluded</b> if at least 5 points of other clusters (each with at least 10 points) lie at least 0.8&nbsp;m closer to the sensor, in the same or a neighbouring 0.5° slice of directions. That explains a low point count, so the points factor gets a floor of 0.35 and the bottom-gap allowance grows by 0.4&nbsp;m.</p>
+<div class="scroll">
+<table>
+  <thead><tr><th>Confidence</th><th>What happens</th></tr></thead>
+  <tbody>
+    <tr><td>≥ 0.35</td><td>Reported as a vehicle: solid box</td></tr>
+    <tr><td>≥ 0.25</td><td>Passed to the tracker</td></tr>
+    <tr><td>0.15 – 0.35</td><td>Uncertain candidate: dashed box and the reason</td></tr>
+    <tr><td>&lt; 0.15</td><td>Not drawn</td></tr>
+  </tbody>
+</table>
+</div>
+
+<style>
+.bars{display:grid;gap:6px;font:13.5px "Instrument Sans",sans-serif;margin-top:12px}
+.bar{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 3em;gap:10px;align-items:center}
+.bar i{display:block;height:16px;border-radius:3px;background:var(--c1)}
+.bar b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.bar span{overflow-wrap:anywhere}
+@media(max-width:600px){.bar{grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 2.5em}}
+</style>
+<figure id="fpfig">
+  <div class="vbar" id="fpchips" role="group" aria-label="Drive"></div>
+  <div class="bars" id="fpbars"></div>
+  <figcaption><b>Why the false positives happen.</b> The first flag of every reported detection that matched no annotated vehicle, per drive, from the run's <code>summary.txt</code>. Most false positives carry a flag, and the flag names the real cause: fragments behind barriers, a single scan line, or a row of barriers that looks like the back of a car.</figcaption>
+</figure>
+<details><summary>Show the code: the confidence model (classify.py)</summary><pre><code>def trap(x, a, b, c, d):
+    """Trapezoid: 0 below a, up to 1 at b, 1 until c, down to 0 at d."""
+    if x &lt;= a or x &gt;= d:
+        return 0.0
+    if x &lt; b:
+        return (x - a) / (b - a)
+    if x &lt;= c:
+        return 1.0
+    return (d - x) / (d - c)
+
+
+def n_expected(r, p):
+    """N ~ (W / R tan dphi) * (H / R tan dtheta)"""
+    dh, dv = spacing(max(r, 1.0))
+    return max(p.vis_h / dv, 0.3) * (p.vis_w / dh)
+
+
+def occlusion(dets, xy, r, lab, s, step=0.5):
+    """Occluded = &gt;= 5 points of other clusters (&gt;= 10 pts) at least 0.8 m closer,
+    in the same or a neighbouring 0.5 deg azimuth slice."""
+    az = np.degrees(np.arctan2(xy[:, 1] - s[1], xy[:, 0] - s[0]))
+    b = np.floor((az + 180) / step).astype(int)
+    nb = int(360 / step)
+    size = np.bincount(lab[lab &gt;= 0], minlength=len(dets))
+    big = np.zeros(len(lab), bool)
+    big[lab &gt;= 0] = size[lab[lab &gt;= 0]] &gt;= 10
+    for k, d in enumerate(dets):
+        own = lab == k
+        bins = np.unique(b[own])
+        bins = np.unique(np.concatenate([bins, (bins - 1) % nb, (bins + 1) % nb]))
+        other = big &amp; ~own &amp; np.isin(b, bins) &amp; (r &lt; r[own].min() - 0.8)
+        d.occl = bool(other.sum() &gt;= 5)
+
+
+def score(d, p):
+    L, W, H = d.box["l"], d.box["w"], d.top
+    flags = []
+
+    # size: car, large vehicle, or only the front / rear face
+    s_len = max(trap(L, 1.3, p.car_len[0], p.car_len[1], 7.0),
+                0.8 * trap(L, 5.8, 7.0, p.big_len - 1, p.big_len + 1) * trap(H, 2.0, 2.6, 9, 10),
+                0.6 * trap(L, 1.3, 1.55, 2.6, 3.0))
+    s_w = trap(W, -1, 0, 2.7, p.max_w + 0.3)
+    # range-aware: the top scan line can pass up to dv below the roof
+    dv = min(spacing(max(d.r, 1.0))[1], 0.6)
+    h_min = max(p.car_h - dv, 0.8)
+    s_h = max(trap(H, h_min - p.h_ramp, h_min, p.car_hmax, 2.6),
+              0.85 * trap(H, 2.2, 2.6, p.hmax - 0.2, p.hmax + 0.3))
+    extra = dv + (0.4 if d.occl else 0.0)
+    s_bot = trap(d.bottom, -1, 0, p.gap - 0.3 + extra, p.gap + 0.1 + extra)
+    size = s_len * s_w * s_h * s_bot
+    f = dict(length=s_len, width=s_w, height=s_h, bottom=s_bot)
+
+    # shape cues
+    f["tall_short"] = f["flat_top"] = f["grazing"] = f["too_few"] = 1.0
+    if H &gt; 2.6 and L &lt; 5.5:
+        f["tall_short"] = 0.5
+        size *= 0.5
+        flags.append("tall but short: bus/truck end or structure?")
+    if d.roof is not None and H &lt; 2.6 and d.roof &lt; 0.25:
+        f["flat_top"] = 0.35
+        size *= 0.35
+        flags.append(f"flat top line ({d.roof:.2f} m): wall/fence?")
+    s_e = trap(d.edge, 0.2, 0.55, 2, 3)
+    f["edge"] = 0.4 + 0.6 * s_e
+    size *= f["edge"]
+    if s_e &lt; 0.5:
+        flags.append(f"points fill footprint (edge ratio {d.edge:.2f}): vegetation/clutter?")
+    if d.road is not None:                           # map prior
+        s_map = trap(d.road, -1, 0, p.map_m, p.map_m + 1.5)
+        f["map"] = 0.15 + 0.85 * s_map
+        size *= f["map"]
+        if s_map &lt; 1:
+            flags.append(f"off drivable area ({d.road:.1f} m)")
+    if W &lt; 0.3 and d.face &lt; 35:
+        f["grazing"] = 0.5
+        size *= 0.5
+        flags.append(f"single face at grazing angle ({d.face:.0f} deg)")
+
+    # points: measured vs expected
+    ratio = d.n / max(d.n_exp, 1e-6)
+    s_pts = float(np.clip((ratio - 0.04) / 0.26, 0, 1))
+    if d.rings == 1:
+        s_pts *= 0.6
+        flags.append("1 scan line: height unreliable")
+    if d.n &lt; p.min_raw:
+        f["too_few"] = 0.3
+        size *= 0.3
+        flags.append(f"too few points ({d.n})")
+    elif ratio &lt; 0.3:
+        flags.append(f"few points ({d.n}, expect ~{d.n_exp:.0f})")
+    if W &lt; 0.5 and s_len &gt; 0:
+        flags.append("one face visible")
+    if L &gt; 6.5 and H &lt; 2.3:
+        flags.append("long but low: merged objects or wall?")
+    if d.occl:
+        flags.append("partly occluded")
+        s_pts = max(s_pts, 0.35)                     # the occluder explains missing points
+    f["points"] = 0.35 + 0.65 * s_pts
+
+    d.conf = float(size * f["points"])
+    if d.conf &gt; 0:
+        d.label = "large vehicle" if (L &gt; 6.5 and H &gt; 2.3) else "car"
+    d.f, d.flags = f, flags
+    return d</code></pre></details>
+
+<h2 id="tracking">Tracking: who is who, and who is coming closer</h2>
+<p>A pulsed LiDAR measures distance and direction, never speed. Speed has to be estimated by following the same object from scan to scan, and before that I have to remove my own motion. In the ego frame a parked car seems to drive towards me at my own speed; in the world frame it stays still. So <code>track.py</code> first moves every detection centre into the world frame with that scan's ego pose.</p>
+<style>
+#trfig{height:clamp(240px,36vw,380px)}
+</style>
+<figure class="wide" id="trk">
+  <p class="hint">Play the drive, then switch between my car's view and the map's view.</p>
+  <div class="seg" id="trbtn" role="group" aria-label="Frame of reference" style="margin-bottom:12px"></div>
+  <div class="fig" id="trfig"><canvas id="trc" aria-label="Tracked vehicles seen from above"></canvas></div>
+  <div class="ctrl"><button id="trplay" aria-label="Play">Play</button><label>Time <input type="range" id="trt" min="0" max="39" value="0" aria-label="Time"><output id="trto">0.0 s</output></label></div>
+  <div class="read" id="trread" aria-live="polite"></div>
+  <figcaption><span class="sim">simulated</span><b>My tracker on four seconds of the simulated street</b> (<code>run.py --synthetic</code>). I drive at 8&nbsp;m/s past parked cars, behind a car doing 6&nbsp;m/s, with a car catching up from behind at 10&nbsp;m/s and traffic coming the other way. Boxes are the completed detections in their track colour, tails show the last second of each track, and arrows the estimated velocity (relative to me in my car's view). The solid block is my car.</figcaption>
+</figure>
+<h3>A Kalman filter per track</h3>
+<p>Each track holds the state <b>x</b> = [<i>x, y, v<sub>x</sub>, v<sub>y</sub></i>] and its uncertainty <i>P</i>. A constant-velocity Kalman filter runs two steps every scan. <b>Predict</b> moves the track by its velocity over the time step Δ<i>t</i> and grows the uncertainty; the process noise σ<sub><i>a</i></sub> = 2&nbsp;m/s² allows gentle braking and turning. <b>Update</b> blends in the new detection <b>z</b>, a box centre, with measurement noise σ<sub><i>m</i></sub> = 0.6&nbsp;m, because a centre computed from a partial view jumps around.</p>
+<div class="tex">$$\begin{aligned} \mathbf{x}^- &= F\mathbf{x}\\ P^- &= F P F^\top + \sigma_a^2\, G G^\top\\ K &= P^- H^\top\big(H P^- H^\top + \sigma_m^2 I\big)^{-1}\\ \mathbf{x} &= \mathbf{x}^- + K\big(\mathbf{z} - H\mathbf{x}^-\big)\\ P &= (I - KH)\,P^-\end{aligned}$$</div>
+<p>Here <i>F</i> adds Δ<i>t</i> times the velocity to the position, <i>G</i> = [Δ<i>t</i>²/2, Δ<i>t</i>] spreads an unknown acceleration over position and velocity, and <i>H</i> picks the position out of the state. A new track starts with zero velocity and a velocity uncertainty of 5&nbsp;m/s, so the filter learns each speed from the first few scans. Only detections with confidence ≥ 0.25 are given to the tracker.</p>
+<h3>Who is who</h3>
+<p>The cost of pairing a track with a detection is the distance between the track's <i>predicted</i> position and the detection. The Hungarian algorithm finds the pairing with the smallest total cost, and pairs further apart than 3&nbsp;m are rejected. An unmatched detection starts a new <i>tentative</i> track, which becomes <i>confirmed</i> on its third detection; only then are motion labels shown. A confirmed track survives up to 4 missed scans (a brief occlusion); a tentative one dies at its second miss in a row.</p>
+<h3>Closing speed and time to collision</h3>
+<p>What a driver cares about is how fast the distance to an object changes, the <b>range rate</b>: the velocity of the object relative to me, projected on the line of sight from my sensor <b>p</b><sub><i>s</i></sub> to the object <b>p</b>. It is exactly the radial speed a radar measures directly with the Doppler effect.</p>
+<div class="tex">$$\begin{aligned} \dot R &= \frac{(\mathbf{p} - \mathbf{p}_s)\cdot(\mathbf{v} - \mathbf{v}_{\text{ego}})}{\lVert \mathbf{p} - \mathbf{p}_s \rVert}\\ \text{TTC} &= \frac{R}{-\dot R} \quad \text{if } \dot R < -0.5\ \text{m/s}\end{aligned}$$</div>
+<p>Below −0.5&nbsp;m/s a track is <b>approaching</b>, above +0.5&nbsp;m/s it is <b>moving away</b>, and in between the distance is <b>steady</b>. A confirmed track faster than 1&nbsp;m/s on the map is <b>moving</b>, otherwise <b>parked</b>. My own velocity comes from successive ego poses, smoothed over two scans.</p>
+<p class="note">Two honest caveats. The ego pose comes from the dataset's localisation, so any pose error shows up directly as false object motion. And this TTC uses distance only: an oncoming car that passes beside me shows a quickly shrinking range for a moment, so its TTC is pessimistic. Pause the figure at 2.5&nbsp;s to see one.</p>
+<details><summary>Show the code: Kalman filter, matching and range rate (track.py)</summary><pre><code>class Track:
+    def __init__(self, tid, z, det, p):
+        self.id = tid
+        self.x = np.array([z[0], z[1], 0.0, 0.0])               # x, y, vx, vy
+        self.P = np.diag([p.meas ** 2, p.meas ** 2, 25.0, 25.0])  # unknown speed at start
+        self.hits, self.miss = 1, 0
+        self.det = det
+        self.ok = False                                           # confirmed
+
+    def predict(self, dt, p):
+        F = np.eye(4)
+        F[0, 2] = F[1, 3] = dt
+        G = np.array([[dt * dt / 2, 0], [0, dt * dt / 2], [dt, 0], [0, dt]])
+        self.x = F @ self.x
+        self.P = F @ self.P @ F.T + G @ G.T * p.acc ** 2
+
+    def update(self, z, det, p):
+        H = np.eye(2, 4)
+        S = H @ self.P @ H.T + np.eye(2) * p.meas ** 2
+        K = self.P @ H.T @ np.linalg.inv(S)
+        self.x = self.x + K @ (z - H @ self.x)
+        self.P = (np.eye(4) - K @ H) @ self.P
+        self.hits += 1
+        self.miss = 0
+        self.det = det
+        if self.hits &gt;= p.confirm:
+            self.ok = True
+
+
+def step(self, res):
+    p, fr = self.p, res.frame
+    dt = 0.1 if self.t is None else max(fr.t - self.t, 1e-3)
+    ego = fr.T_we[:2, 3]
+    if self.ego is not None:                      # my own speed from the poses
+        v = (ego - self.ego) / dt
+        self.v_ego = v if np.allclose(self.v_ego, 0) else 0.5 * self.v_ego + 0.5 * v
+    self.ego, self.t = ego.copy(), fr.t
+
+    # detections -&gt; world frame
+    cands = [d for d in res.dets if d.conf &gt;= p.track_c]
+    Z = np.array([tf(fr.T_we, np.array([[d.full["cx"], d.full["cy"], 0.0]]))[0, :2]
+                  for d in cands]).reshape(-1, 2)
+    for tr in self.tracks:
+        tr.predict(dt, p)
+
+    # Hungarian matching with a gate
+    used_t, used_d = set(), set()
+    if self.tracks and cands:
+        C = np.linalg.norm(np.array([tr.x[:2] for tr in self.tracks])[:, None] - Z[None], axis=2)
+        for i, j in zip(*linear_sum_assignment(np.where(C &lt; p.gate, C, 1e6))):
+            if C[i, j] &lt; p.gate:
+                self.tracks[i].update(Z[j], cands[j], p)
+                used_t.add(i)
+                used_d.add(j)
+    for i, tr in enumerate(self.tracks):
+        if i not in used_t:
+            tr.miss += 1
+    # confirmed tracks survive 4 misses, new ones only 1
+    self.tracks = [tr for tr in self.tracks if tr.miss &lt;= (p.misses if tr.ok else 1)]
+    for j, d in enumerate(cands):
+        if j not in used_d:
+            self.tracks.append(Track(self.next_id, Z[j], d, p))
+            self.next_id += 1
+
+    s = tf(fr.T_ws, np.zeros((1, 3)))[0, :2]       # sensor in world
+    out = []
+    for tr in self.tracks:
+        if tr.miss == 0:
+            tr.det.tid = tr.id
+        out.append(self.motion(tr, s))
+    return out
+
+
+def motion(self, tr, s):
+    p = self.p
+    rel = tr.x[:2] - s
+    R = float(np.linalg.norm(rel))
+    rr = float(rel @ (tr.x[2:] - self.v_ego) / max(R, 1e-6))
+    speed = float(np.linalg.norm(tr.x[2:]))
+    old = tr.hits &gt;= p.confirm
+    if not old:
+        trend = "new"
+    elif rr &lt; -p.dead:
+        trend = "approaching"
+    elif rr &gt; p.dead:
+        trend = "moving away"
+    else:
+        trend = "steady"
+    ttc = R / -rr if (old and rr &lt; -p.dead) else None
+    return dict(id=tr.id, vel=tr.x[2:].copy(), range_rate=rr, speed=speed,
+                moving=old and speed &gt; p.moving, trend=trend, ttc=ttc, confirmed=tr.ok)</code></pre></details>
+
+<h2 id="check">Checking against the annotations</h2>
+<p>The annotations are read only after detection and tracking are done, to measure how good the detections are; the detector never sees them. nuScenes annotates every tenth scan, so <code>evaluate.py</code> compares on those 2&nbsp;Hz key frames: 41, 41 and 39 of them in my three drives.</p>
+<p><b>Matching.</b> In each key frame, the annotated vehicles within 50&nbsp;m are paired with my detections by the distance between their centres seen from above, again with the Hungarian algorithm. A pair counts if the centres are within 2&nbsp;m, one of the official nuScenes thresholds (0.5, 1, 2 and 4&nbsp;m). For long vehicles the limit is max(2&nbsp;m, 0.4 × length): when only the front of a bus is visible, the centre of what is seen is legitimately metres away from the centre of the whole bus. Bicycles and motorcycles are not counted; they are not the target.</p>
+<div class="tex">$$\begin{aligned} \text{recall} &= \frac{\text{vehicles found}}{\text{vehicles with} > 2\text{ points}}\\[4pt] \text{precision} &= \frac{\text{correct detections}}{\text{detections with conf} \ge 0.35}\end{aligned}$$</div>
+<p>Recall only counts vehicles that <i>could</i> be found: an annotated car with two points or fewer gave the sensor nothing to work with. I also split recall by distance and by the number of points on the vehicle, which is where the spacing formula becomes visible in real data. Sweeping the confidence threshold gives a precision–recall curve: if the confidence means something, precision stays high for the most confident detections and falls as weaker ones are added.</p>
+<p><b>Accuracy versus precision of position.</b> Following the lecture's definitions, <i>accuracy</i> is how close the average estimate is to the truth (the bias) and <i>precision</i> is how much the estimates scatter (the spread). I split every centre error into a part along the line of sight (radial) and a part across it (tangential), because the visible-points bias of section 7 is purely radial.</p>
+<p><b>Speed.</b> The reference velocity of each annotated vehicle comes from its annotated positions in the previous and next key frames. Its reference range rate uses the same formula as the tracker, and I report the mean absolute error and how often “approaching / moving away / steady” agree.</p>
+<details><summary>Show the code: matching against the annotations (evaluate.py)</summary><pre><code>def add(self, res, motions, v_ego):
+    fr = res.frame
+    if not fr.key or not fr.gt:
+        return
+    self.n += 1
+    s = res.s
+    s_w = tf(fr.T_ws, np.zeros((1, 3)))[0, :2]
+    T_ew = inv(fr.T_we)
+    gts = []
+    for g in fr.gt:
+        if not g.is_car:
+            continue
+        c = tf(T_ew, g.center[None])[0]
+        R = float(np.hypot(c[0] - s[0], c[1] - s[1]))
+        if R &lt;= self.p.roi:
+            gts.append((g, c[:2], R))
+    dets = [d for d in res.dets if d.conf &gt; 0]
+
+    # cost = distance, scaled so the gate is always dmax
+    C = np.full((len(gts), len(dets)), 1e6)
+    for i, (g, c, _) in enumerate(gts):
+        thr = max(self.dmax, 0.4 * g.size[0])
+        for j, d in enumerate(dets):
+            C[i, j] = np.hypot(d.full["cx"] - c[0], d.full["cy"] - c[1]) / thr * self.dmax
+    mg, md = {}, {}
+    if gts and dets:
+        bonus = 0.01 * np.array([d.conf for d in dets])[None]     # prefer confident ones
+        for i, j in zip(*linear_sum_assignment(np.where(C &lt; self.dmax, C - bonus, 1e6))):
+            if C[i, j] &lt; self.dmax:
+                mg[i], md[j] = j, i
+
+    mot = {m["id"]: m for m in motions}
+    for i, (g, c, R) in enumerate(gts):
+        row = dict(range=R, n_pts=g.n_pts, matched=i in mg, conf=0.0)
+        if i in mg:
+            d = dets[mg[i]]
+            row["conf"] = d.conf
+            los = (c - s) / max(np.linalg.norm(c - s), 1e-6)
+            tan = np.array([-los[1], los[0]])
+            for key, b in (("vis", d.box), ("full", d.full)):
+                e = np.array([b["cx"], b["cy"]]) - c
+                row["rad_" + key] = float(e @ los)     # + = too far
+                row["tan_" + key] = float(e @ tan)
+            m = mot.get(d.tid)
+            if m and m["confirmed"] and g.vel is not None:
+                rel = tf(fr.T_we, np.array([[c[0], c[1], 0]]))[0, :2] - s_w
+                row["rr_est"] = m["range_rate"]
+                row["rr_ref"] = float(rel @ (g.vel - v_ego) / max(np.linalg.norm(rel), 1e-6))
+        self.gts.append(row)
+    for j, d in enumerate(dets):
+        self.dets.append(dict(conf=d.conf, tp=j in md, flags=list(d.flags)))</code></pre></details>
+
+<h2 id="results">Results, failures and what I learned</h2>
+<p>Three real nuScenes drives at 10&nbsp;Hz, about 20&nbsp;s each, plus the simulated street, where every object is known exactly. All numbers come from the <code>summary.txt</code> file of each run.</p>
+<div class="scroll wide" style="max-width:900px">
+<table class="stack">
+  <thead><tr><th></th><th class="n">Parking lot, day</th><th class="n">Night street</th><th class="n">Construction site</th><th class="n">Simulated</th></tr></thead>
+  <tbody>
+    <tr><td>Precision</td><td class="n"><b>0.84</b> (442/524)</td><td class="n"><b>0.78</b> (160/204)</td><td class="n"><b>0.55</b> (167/302)</td><td class="n">0.82 (328/400)</td></tr>
+    <tr><td>Recall, vehicles with &gt; 2 points</td><td class="n">0.44 (441/1011)</td><td class="n">0.47 (160/338)</td><td class="n">0.54 (167/311)</td><td class="n">0.79 (328/417)</td></tr>
+    <tr><td>Recall at 10–20 m</td><td class="n"><b>0.67</b> (196/292)</td><td class="n"><b>0.82</b> (84/103)</td><td class="n"><b>0.77</b> (81/105)</td><td class="n">0.80 (132/166)</td></tr>
+    <tr><td>Recall at 40–50 m</td><td class="n">0.14 (10/70)</td><td class="n">0.06 (2/34)</td><td class="n">0.13 (8/64)</td><td class="n">0.59 (10/17)</td></tr>
+    <tr><td>Annotated vehicles with ≤ 2 points</td><td class="n">512 of 1523</td><td class="n">80 of 418</td><td class="n">75 of 386</td><td class="n">10 of 427</td></tr>
+    <tr><td>Radial centre bias, visible → completed box</td><td class="n">−0.87 → −0.20 m</td><td class="n">−0.64 → +0.12 m</td><td class="n">−0.71 → −0.13 m</td><td class="n">−0.94 → −0.26 m</td></tr>
+    <tr><td>Closing speed error, trend agreement</td><td class="n">0.49 m/s, 98 %</td><td class="n">0.89 m/s, 96 %</td><td class="n">0.46 m/s, 94 %</td><td class="n">0.25 m/s, 99 %</td></tr>
+    <tr><td>Time per scan (Python)</td><td class="n">115 ms</td><td class="n">128 ms</td><td class="n">120 ms</td><td class="n">64 ms</td></tr>
+  </tbody>
+</table>
+</div>
+
+<style>
+.bar.rbar{grid-template-columns:minmax(0,5.5em) minmax(0,1fr) 7.5em}
+.bar small{font-size:12px}
+</style>
+<figure id="recall" style="margin-top:34px">
+  <div class="vbar" id="rcchips" role="group" aria-label="Drive"></div>
+  <div class="bars" id="rcbars"></div>
+  <figcaption><b>Recall by distance</b>, found / findable vehicles in each 10&nbsp;m ring. Distance is the dominant factor in every drive, exactly as the spacing formula predicts.</figcaption>
+</figure>
+<p>What the numbers say:</p>
+<ul>
+  <li><b>Range decides.</b> Recall is 0.67–0.82 at 10–20&nbsp;m and 0.06–0.14 at 40–50&nbsp;m in the real drives. Beyond about 35&nbsp;m a car is crossed by one or two lines, and its shape cannot be judged.</li>
+  <li><b>The map prior is the biggest lever on precision.</b> In my development runs without the drivable-area map, precision fell to 0.24 on the night and construction drives and to 0.53 in the parking lot: most false positives were vehicle-sized structures beside the road.</li>
+  <li><b>Night costs nothing.</b> A LiDAR brings its own light, so the night drive reaches precision 0.78.</li>
+  <li><b>The construction site is the hard case.</b> Even at 0–10&nbsp;m recall is only 0.42 (11 of 26), because vehicles touch barriers and cones and merge with them, and barrier rows look like the back of a car.</li>
+  <li><b>A third of the parking-lot vehicles are invisible.</b> 512 of the 1,523 annotated vehicles have two LiDAR points or fewer: hidden behind other parked cars, or too far away. No algorithm on this sensor alone can find them.</li>
+</ul>
+
+<style>
+.evgrid{display:grid;gap:12px;margin-top:12px}
+@media(min-width:760px){.evgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.evgrid figure{margin:0}
+.evgrid figcaption{font-size:13px;margin-top:6px}
+</style>
+<figure class="wide" id="evalfig">
+  <div class="vbar" id="evchips" role="group" aria-label="Drive"></div>
+  <div class="evgrid">
+    <figure><img class="photo" id="ev-pr" src="img/eval-0655-pr.jpg" alt="Precision-recall curve" loading="lazy" width="525" height="419"><figcaption><b>Is the confidence meaningful?</b> Precision against recall as the threshold is lowered; the black dot is my threshold of 0.35.</figcaption></figure>
+    <figure><img class="photo" id="ev-pos" src="img/eval-0655-pos.jpg" alt="Histogram of radial centre errors" loading="lazy" width="526" height="419"><figcaption><b>Accuracy and precision of position.</b> Radial centre error of the visible-points box and of the completed box; negative means too close to me.</figcaption></figure>
+    <figure><img class="photo" id="ev-rr" src="img/eval-0655-rr.jpg" alt="Scatter of estimated against reference closing speed" loading="lazy" width="525" height="419"><figcaption><b>Closing speed.</b> My tracker's range rate against the one computed from the annotations; perfect estimates lie on the dashed line.</figcaption></figure>
+  </div>
+  <figcaption><b>Three checks from <code>evaluation.png</code></b>, drawn by my program for each run.</figcaption>
+</figure>
+
+<style>
+.strip{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px;margin-top:4px}
+.strip figure{flex:0 0 min(86%,620px);scroll-snap-align:start;margin:0}
+.strip img{width:100%;height:auto;display:block;border-radius:8px;border:1px solid var(--rule)}
+.strip figcaption{font-size:13px}
+.snav{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+</style>
+<figure class="wide" id="cams">
+  <div class="strip" id="camstrip" tabindex="0" aria-label="Camera images with detections">
+    <figure><img src="img/cam-0655-0111.jpg" alt="Front camera image of the parking lot with projected boxes" loading="lazy" width="960" height="540"><figcaption>Parking lot, frame 111</figcaption></figure>
+    <figure><img src="img/cam-0655-0171.jpg" alt="Front camera image of the parking lot with projected boxes" loading="lazy" width="960" height="540"><figcaption>Parking lot, frame 171</figcaption></figure>
+    <figure><img src="img/cam-1077-0030.jpg" alt="Front camera image of the night street with projected boxes" loading="lazy" width="960" height="540"><figcaption>Night street, frame 30</figcaption></figure>
+    <figure><img src="img/cam-1077-0096.jpg" alt="Front camera image of the night street with projected boxes" loading="lazy" width="960" height="540"><figcaption>Night street, frame 96</figcaption></figure>
+    <figure><img src="img/cam-0061-0039.jpg" alt="Front camera image of the construction site with projected boxes" loading="lazy" width="960" height="540"><figcaption>Construction site, frame 39</figcaption></figure>
+    <figure><img src="img/cam-0061-0131.jpg" alt="Front camera image of the construction site with projected boxes" loading="lazy" width="960" height="540"><figcaption>Construction site, frame 131</figcaption></figure>
+  </div>
+  <div class="snav"><button id="camprev" aria-label="Previous image">←</button><button id="camnext" aria-label="Next image">→</button></div>
+  <figcaption><b>Detections projected into the front camera</b> with the LiDAR-to-camera calibration, at annotated key frames. The camera is never used for detection; it only shows what the LiDAR boxes cover. At night the image is almost black, the LiDAR is not.</figcaption>
+</figure>
+
+<figure class="wide">
+  <video class="photo" src="video/chase-1077.mp4" poster="img/poster-chase-1077.jpg" controls muted playsinline preload="none" aria-label="3D chase view of the night drive with tracked boxes" style="aspect-ratio:854/456"></video>
+  <figcaption><b>The night drive in 3D</b>, as drawn by my program (<code>chase3d.mp4</code>): the camera follows my car, the boxes and IDs are the tracker's output.</figcaption>
+</figure>
+
+<h3>Where it fails</h3>
+<p>Every miss can be sorted by the level where things went wrong, following the failure levels of the LiDAR lecture: <b>15.1 no usable return</b> (the sensor got almost no points), <b>15.3 perception failure</b> (the points were there, my algorithm misjudged them), and <b>15.4 tracking failure</b> (detected but tracked wrongly). In the parking lot, <code>evaluate.py</code> sorts 511 misses into 15.1 and 570 into 15.3, of which 146 were found but stayed below the threshold. Tracking failures are not counted automatically; in the videos they appear as ID switches when the visible side of a car changes and its box centre jumps.</p>
+<style>
+.cases{display:grid;gap:14px}
+@media(min-width:700px){.cases{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.cases figure{margin:0}
+.cases figcaption{font-size:13px}
+</style>
+<div class="cases wide">
+  <figure><img class="photo" src="img/case-1.jpg" alt="Rows of parked cars with boxes" loading="lazy" width="484" height="469"><figcaption><b>Works: rows of parked cars.</b> Parking lot, key frame 20. Dense cars at 5–25&nbsp;m get L-shaped boxes, high confidence and stable IDs; parked cars stand still because tracking runs on the map.</figcaption></figure>
+  <figure><img class="photo" src="img/case-2.jpg" alt="Night street with boxes" loading="lazy" width="484" height="469"><figcaption><b>Works: night, fast traffic.</b> Night street, key frame 20. Darkness costs nothing, and moving cars get closing speeds from the tracker.</figcaption></figure>
+  <figure><img class="photo" src="img/case-3.jpg" alt="Two distant reference cars with very few points" loading="lazy" width="484" height="469"><figcaption><b>15.1 Too few points.</b> Construction site, key frame 16. Reference cars at about 27&nbsp;m with 2 and 11 points. The lines are 0.63&nbsp;m apart there, so a car spans one or two of them and its shape cannot be judged.</figcaption></figure>
+  <figure><img class="photo" src="img/case-4.jpg" alt="A bendy bus close to the sensor" loading="lazy" width="484" height="469"><figcaption><b>15.3 A bendy bus at 8&nbsp;m.</b> Parking lot, key frame 32. An 18&nbsp;m articulated bus is far outside my size rules, and its flat roofline looks like a wall: low confidence. A limit of hand-set rules.</figcaption></figure>
+  <figure><img class="photo" src="img/case-5.jpg" alt="Construction barriers detected as cars" loading="lazy" width="484" height="469"><figcaption><b>15.3 Barriers taken for cars.</b> Construction site, key frame 8. Barrier rows are about 1&nbsp;m high, car-wide and stand on the road; from 15&nbsp;m they match “the rear face of a car”. Shape alone cannot tell them apart.</figcaption></figure>
+  <figure><img class="photo" src="img/case-6.jpg" alt="A construction vehicle merged with clutter" loading="lazy" width="484" height="469"><figcaption><b>15.3 Merged with clutter.</b> Construction site, key frame 20. A construction vehicle touches barriers and a parked truck, so its cluster is merged with clutter or split into tall pieces, and stays below the threshold.</figcaption></figure>
+</div>
+<p class="ui" style="font-size:13.5px;color:var(--muted);margin-top:10px">Solid boxes are confident detections, dashed boxes uncertain candidates with their reason, green dotted boxes the reference annotations (evaluation only).</p>
+
+<h3>Where it works: the operational design domain</h3>
+<p>An operational design domain (ODD) is the set of conditions a system is designed and shown to work in, stated with measurable variables:</p>
+<div class="scroll">
+<table class="stack">
+  <thead><tr><th>Zone</th><th>Conditions</th><th>What happens</th></tr></thead>
+  <tbody>
+    <tr><td><b class="cg">Works reliably</b></td><td>Cars and vans at 5–25&nbsp;m, at least 3 scan lines (about 30 points or more), standing on the drivable area, not touching other objects; day or night; outside construction zones</td><td>Recall 0.67–0.82 at 10–20&nbsp;m, stable IDs, correct parked/moving and approaching/away</td></tr>
+    <tr><td><b class="c2">Degrades</b></td><td>25–35&nbsp;m (2 scan lines); partly occluded; only the rear or the front visible</td><td>Lower confidence, shorter boxes, flagged with the reason</td></tr>
+    <tr><td><b class="co">Outside</b></td><td>Beyond about 35&nbsp;m; hidden behind other vehicles; construction zones; buses and unusual vehicles</td><td>Missed, merged or falsely detected</td></tr>
+  </tbody>
+</table>
+</div>
+<p style="margin-top:18px">A rough safety check: reliable detection to about 25&nbsp;m is close to the stopping distance at 50&nbsp;km/h (13.9&nbsp;m/s), with 0.5&nbsp;s of reaction time and 5&nbsp;m/s² of braking:</p>
+<div class="tex">$$\begin{aligned} d_{\text{stop}} &= v\,t_r + \frac{v^2}{2a}\\ &= 13.9 \times 0.5 + \frac{13.9^2}{2 \times 5} \approx 26\ \text{m}\end{aligned}$$</div>
+<p>Adequate for city speeds, not for a motorway. The controlled range sweep on my simulator agrees: one unoccluded car keeps a confidence of 1.0 seen from a corner up to 28&nbsp;m, drops below the reporting threshold at 33–36&nbsp;m, recovers once at 42&nbsp;m, and reaches 0 from 48&nbsp;m.</p>
+
+<h3>What I learned</h3>
+<ul>
+  <li><b>One formula explains most of the behaviour, good and bad.</b> Δ<i>s</i> = <i>R</i>&nbsp;tan&nbsp;Δθ sets the clustering tolerance, the height rule, the expected point count and the range where the method stops. Working it out first makes every later threshold easy to explain.</li>
+  <li><b>Real data finds the bugs a simulator hides.</b> My four biggest fixes came from nuScenes: road turned into obstacles (the 4th-lowest point), near cars rejected because the sensor looked down onto their roofs (the edge test uses only the lower body), trucks shredded (split only above 3.2&nbsp;m), and cars measured too short (the range-aware height rule).</li>
+  <li><b>A confidence is only useful if it can explain itself.</b> Because every detection carries its weakest factor as a flag, the false positives sort themselves into causes (section 8).</li>
+  <li><b>Split an error into bias and spread.</b> It showed that completing the hidden side removes most of the bias (from 0.64–0.87&nbsp;m to at most 0.20&nbsp;m) but narrows the spread much less (to 0.43–0.80&nbsp;m): it fixes the accuracy far more than the precision.</li>
+  <li><b>An honest limit.</b> I tuned the parameters on the same three drives I report on, so these numbers are somewhat optimistic for drives the method has never seen.</li>
+</ul>
+<p>The next steps would be a learned detector such as PointPillars for the hard shapes, the camera to tell barriers and people from cars, several motion-compensated sweeps stacked together for distant objects, and a radar for a directly measured radial speed.</p>
+
+<h2 id="code">Code map: which function does what</h2>
+<p>Everything runs from <code>run.py</code>. With nuScenes mini in a folder (it needs <code>v1.0-mini/</code>, <code>samples/</code>, <code>sweeps/</code> and <code>maps/</code>), and without any dataset for the simulated runs:</p>
+<pre>pip install numpy scipy matplotlib opencv-python imageio pillow
+
+# real data
+python run.py --data ~/nuscenes-mini --list
+python run.py --data ~/nuscenes-mini --scene scene-0655 --num 200 --camera --gt --out outputs/scene-0655
+python cases.py --data ~/nuscenes-mini --out outputs/cases
+
+# simulated 32-beam LiDAR, no dataset needed
+python run.py --synthetic --num 40 --gt --out outputs/synthetic
+python run.py --synthetic --slope --ground ransac --num 40 --out outputs/synthetic_slope_ransac
+python experiments.py --out outputs/experiments</pre>
+<p style="margin-top:18px">Switches: <code>--ground grid|ransac</code>, <code>--no-map</code>, <code>--no-3d</code>, <code>--steps N</code> (the frame for the step figure). Each run writes <code>bev.mp4</code>, <code>chase3d.mp4</code>, <code>camera/*.jpg</code>, <code>pipeline_steps.png</code>, <code>evaluation.png</code>, <code>summary.txt</code> and <code>detections.csv</code>.</p>
+<div class="scroll">
+<table class="stack">
+  <thead><tr><th>Stage</th><th>Functions</th><th>File</th><th>Section</th></tr></thead>
+  <tbody>
+    <tr><td>All parameters, point spacing</td><td><code>P</code>, <code>spacing</code></td><td><code>params.py</code></td><td>2</td></tr>
+    <tr><td>Read scans, poses, annotations</td><td><code>NuScenes.frame</code>, <code>lidar_tokens</code></td><td><code>nusc.py</code></td><td>3</td></tr>
+    <tr><td>Coordinate transforms</td><td><code>quat2rot</code>, <code>make_T</code>, <code>tf</code>, <code>inv</code></td><td><code>geom.py</code></td><td>3</td></tr>
+    <tr><td>Crop, voxels, one scan end to end</td><td><code>crop</code>, <code>voxel</code>, <code>detect</code></td><td><code>detect.py</code></td><td>4</td></tr>
+    <tr><td>Ground removal</td><td><code>grid</code>, <code>ransac</code></td><td><code>ground.py</code></td><td>5</td></tr>
+    <tr><td>Clustering</td><td><code>components</code>, <code>cluster_layers</code>, <code>split</code>, <code>merge</code></td><td><code>cluster.py</code></td><td>6</td></tr>
+    <tr><td>Box fitting and completion</td><td><code>lshape</code>, <code>fit_box</code>, <code>complete</code></td><td><code>box.py</code></td><td>7</td></tr>
+    <tr><td>Vehicle check and confidence</td><td><code>score</code>, <code>occlusion</code>, <code>n_expected</code></td><td><code>classify.py</code></td><td>8</td></tr>
+    <tr><td>Distance to the drivable area</td><td><code>RoadMap.dist</code></td><td><code>roadmap.py</code></td><td>8</td></tr>
+    <tr><td>Tracking, range rate, TTC</td><td><code>Tracker.step</code>, <code>Track</code>, <code>motion</code></td><td><code>track.py</code></td><td>9</td></tr>
+    <tr><td>Comparison with the annotations</td><td><code>Evaluator.add</code>, <code>summary</code></td><td><code>evaluate.py</code></td><td>10</td></tr>
+    <tr><td>Pictures and videos</td><td><code>bev_frame</code>, <code>chase</code>, <code>camera</code>, <code>steps</code></td><td><code>draw.py</code></td><td>11</td></tr>
+    <tr><td>Simulated LiDAR and experiments</td><td><code>simulate</code>, <code>ray_box</code>; range sweep, ground models, cases</td><td><code>sim.py</code>, <code>experiments.py</code>, <code>cases.py</code></td><td>2, 5, 11</td></tr>
+  </tbody>
+</table>
+</div>
+
+<style>
+.more{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px}
+.more a{display:block;text-decoration:none;background:var(--panel);border-radius:8px;padding:12px 14px;font:14px/1.4 "Instrument Sans",sans-serif}
+.more a b{display:block;font-size:15px;margin-bottom:2px}.more a span{color:var(--muted)}
+</style>
+<h2 id="more">More research</h2>
+<div class="more">
+  <a href="../3d-reconstruction/"><b>From a handful of phone photos to a 3D point cloud</b><span>3D Computer Vision</span></a>
+  <a href="../image-compression/"><b>Gray code saves 10% on bit-planes, and SVD never beats JPEG</b><span>Image Processing</span></a>
+  <a href="../"><b>All research articles</b><span>med05g.github.io/research</span></a>
+</div>
+<p style="margin-top:40px;font-size:15px;color:var(--muted)" class="ui">Written for a course homework at ELTE. Data: <a href="https://www.nuscenes.org/">nuScenes</a> mini (Caesar et al., <i>nuScenes: A multimodal dataset for autonomous driving</i>, CVPR 2020), licensed CC BY-NC-SA 4.0; the camera images and LiDAR renderings shown here are derived from it and shared under the same licence. L-shape fitting after Zhang, Xu, Rajkumar, Mertz and Dolan, <i>Efficient L-Shape Fitting for Vehicle Detection Using Laser Scanners</i>, IEEE IV 2017. Sensor figures from the Velodyne HDL-32E datasheet. Libraries are used only for generic maths and drawing: NumPy, SciPy (KD-tree, connected components, Hungarian assignment), OpenCV, Matplotlib and imageio. The nuScenes reader, ground models, clustering, box fitting, confidence model, tracker, evaluation, simulator and all visualisations are my own code; figures marked “simulated” show my Python code run on that simulator, and two of them recompute in your browser with JavaScript ports of my clustering rule, simulator and box fitting.</p>
+<div style="height:80px"></div>
+</main>
+
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+{
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const D2R = Math.PI / 180;
+const redraws = [];
+const rerender = () => redraws.forEach(f => { try { f(); } catch (e) { console.error(e); } });
+new MutationObserver(rerender).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', rerender);
+function fit(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+  if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
+  const x = cv.getContext('2d');
+  x.setTransform(d, 0, 0, d, 0, 0);
+  return {x, w, h, d};
+}
+function watch(el, draw) { const ro = new ResizeObserver(() => draw()); ro.observe(el); redraws.push(draw); return ro; }
+const getJSON = u => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); });
+const dec = (s, T) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new T(u.buffer); };
+const fmt = (v, n = 0) => Number(v).toLocaleString('en-US', {minimumFractionDigits: n, maximumFractionDigits: n});
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+function rgb(c) {
+  c = (c || '#000').trim();
+  if (c[0] === '#') { if (c.length === 4) c = '#' + [...c.slice(1)].map(x => x + x).join(''); const n = parseInt(c.slice(1, 7), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+  const m = c.match(/[\d.]+/g) || [0, 0, 0]; return m.slice(0, 3).map(Number);
+}
+const rgba = (c, a) => { const [r, g, b] = rgb(c); return `rgba(${r},${g},${b},${a})`; };
+const pack = ([r, g, b]) => ((255 << 24) | (Math.round(b) << 16) | (Math.round(g) << 8) | Math.round(r)) >>> 0;
+const isDark = () => rgb(css('--bg'))[0] < 100;
+function hsl(h, s, l) { s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); return [255 * f(0), 255 * f(8), 255 * f(4)]; }
+const VIR = [[68, 1, 84], [59, 82, 139], [33, 145, 140], [94, 201, 98], [253, 231, 37]];
+function viridis(t) { t = Math.max(0, Math.min(1, t)) * 4; const i = Math.min(3, Math.floor(t)), f = t - i; return VIR[i].map((v, j) => v + (VIR[i + 1][j] - v) * f); }
+const TRACKC = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', '#8c564b', '#e377c2', '#bcbd22', '#17becf', '#1b9e77', '#d95f02', '#7570b3', '#e7298a', '#66a61e', '#e6ab02', '#a6761d', '#666666'];
+const tcol = t => t > 0 ? TRACKC[(t - 1) % TRACKC.length] : '#5973bf';
+const mixW = (c, f) => { const [r, g, b] = rgb(c); return `rgb(${Math.round(r + (255 - r) * f)},${Math.round(g + (255 - g) * f)},${Math.round(b + (255 - b) * f)})`; };
+const CAT = ['#2459d6', '#e4610f', '#1d7a46', '#c0186a', '#7b4fd6', '#0f8fa3', '#b8860b', '#d23b2f', '#4f6b8f', '#8a5a2b'];
+function segButtons(el, items, cur, on) {
+  el.innerHTML = items.map(([v, l]) => `<button type="button" data-v="${esc(v)}" aria-pressed="${v === cur}">${esc(l)}</button>`).join('');
+  el.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || !el.contains(b)) return;
+    for (const x of el.children) x.setAttribute('aria-pressed', String(x === b));
+    on(b.dataset.v);
+  });
+}
+function boxPoly(cx, cy, l, w, yaw) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  return [[l / 2, w / 2], [-l / 2, w / 2], [-l / 2, -w / 2], [l / 2, -w / 2]].map(([a, b]) => [cx + a * c - b * s, cy + a * s + b * c]);
+}
+function strokePoly(ctx, pts, color, width = 1.5, dash = null, fill = null) {
+  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  ctx.setLineDash(dash || []); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); ctx.setLineDash([]);
+}
+const SC = [['0655', 'Parking lot, day'], ['1077', 'Night street'], ['0061', 'Construction site']];
+const SCAT = getJSON('data/scatter.json');
+const SUMM = getJSON('data/summary.json');
+const HS = 1.84;
+const ELEV = Array.from({length: 32}, (_, k) => -30.67 + k * 41.34 / 31);
+const spacing = R => [R * Math.tan(0.33 * D2R), R * Math.tan(1.333 * D2R)];
+const nExp = R => { const [dh, dv] = spacing(Math.max(R, 1)); return Math.max(1.1 / dv, 0.3) * (2.5 / dh); };
+
+/* ---------- hero: the real bird's-eye-view replay ---------- */
+{
+  const hv = $('hv'), fr = $('hfr'), fro = $('hfro'), play = $('hplay'), read = $('hread');
+  const START = {'0655': 60, '1077': 100, '0061': 101};
+  const TREND = ['', 'new track', 'approaching', 'moving away', 'steady'];
+  const cache = {};
+  let scene = '0655', frame = 60, nfr = 218, playing = false, flags = [];
+  SCAT.then(d => { flags = d.flags; render(); }).catch(() => {});
+  const load = s => cache[s] || (cache[s] = getJSON(`data/det-${s}.json`));
+  function setPlay() { play.textContent = playing ? 'Pause' : 'Play'; play.setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
+  function seek(f) {
+    frame = Math.max(0, Math.min(nfr - 1, f));
+    if (hv.readyState >= 1) { try { hv.currentTime = (frame + 0.5) / 5; } catch (e) {} }
+    fr.value = frame; fro.value = frame; render();
+  }
+  function show(s) {
+    scene = s; playing = false; hv.pause(); setPlay();
+    frame = START[s];
+    hv.poster = `img/poster-${s}.jpg`;
+    hv.src = `video/bev-${s}.mp4`;
+    hv.addEventListener('loadedmetadata', () => seek(frame), {once: true});
+    read.textContent = 'Loading the detections…';
+    load(s).then(d => { nfr = d.frames.length; fr.max = nfr - 1; seek(frame); })
+      .catch(() => { read.textContent = 'Could not load the detections for this drive.'; });
+  }
+  function render() {
+    const P = cache[scene]; if (!P) return;
+    P.then(d => {
+      const f = d.frames[Math.min(frame, d.frames.length - 1)]; if (!f) return;
+      const [t, dets] = f;
+      const rep = dets.filter(x => x[2] >= 0.35).sort((a, b) => a[1] - b[1]);
+      const uns = dets.filter(x => x[2] < 0.35).sort((a, b) => a[1] - b[1]);
+      const row = ([tid, dist, conf, rr, tr, , ttc, , big]) =>
+        `<tr><td><span class="dot" style="background:${tcol(tid)}"></span>${tid > 0 ? '#' + tid : '–'}</td><td class="n">${dist.toFixed(1)} m</td>` +
+        `<td>${TREND[tr] || '–'}${ttc ? ` · TTC ${ttc.toFixed(1)} s` : ''}${big ? ' · large' : ''}</td>` +
+        `<td class="n">${rr == null ? '–' : (rr > 0 ? '+' : '') + rr.toFixed(1)}</td><td class="n">${conf.toFixed(2)}</td></tr>`;
+      const shown = rep.slice(0, 8);
+      read.innerHTML = `<div class="rhead"><b>Frame ${frame}</b> · ${t == null ? '' : t.toFixed(1) + ' s · '}<b>${rep.length}</b> vehicle${rep.length === 1 ? '' : 's'} reported, ${uns.length} uncertain</div>` +
+        (shown.length ? `<div class="scroll"><table class="mini"><thead><tr><th>Track</th><th class="n">Distance</th><th>Trend</th><th class="n">dR/dt m/s</th><th class="n">Conf.</th></tr></thead><tbody>${shown.map(row).join('')}</tbody></table></div>` : '') +
+        (rep.length > shown.length ? `<div class="unsure">and ${rep.length - shown.length} more further away</div>` : '') +
+        (uns.length ? `<div class="unsure">Uncertain: ${uns.slice(0, 4).map(x => `${x[1].toFixed(0)} m, ${esc(flags[x[7]] || 'no flag')}`).join(' · ')}${uns.length > 4 ? ' …' : ''}</div>` : '');
+    });
+  }
+  function tick() {
+    if (!playing) return;
+    const f = Math.min(nfr - 1, Math.floor(hv.currentTime * 5 + 1e-3));
+    if (f !== frame) { frame = f; fr.value = f; fro.value = f; render(); }
+    if ('requestVideoFrameCallback' in hv) hv.requestVideoFrameCallback(tick); else requestAnimationFrame(tick);
+  }
+  play.addEventListener('click', () => {
+    if (hv.paused) {
+      if (frame >= nfr - 1) seek(0);
+      const p = hv.play(); if (p && p.then) p.then(() => { playing = true; setPlay(); tick(); }).catch(() => {});
+    } else hv.pause();
+  });
+  hv.addEventListener('pause', () => { playing = false; setPlay(); });
+  hv.addEventListener('ended', () => { playing = false; setPlay(); });
+  fr.addEventListener('input', () => { hv.pause(); seek(+fr.value); });
+  segButtons($('hchips'), SC, scene, show);
+  show(scene);
+}
+
+/* ---------- the pipeline on a real scan ---------- */
+{
+  const ST = {'0655': {f: 109, n: [24260, 16130, 102, 11, 4]}, '1077': {f: 108, n: [25413, 15702, 84, 3, 4]}, '0061': {f: 101, n: [23454, 12847, 126, 11, 11]}};
+  const img = $('stimg'), read = $('stread');
+  let sc = '0655', st = '1';
+  function upd() {
+    const s = ST[sc], n = s.n, name = SC.find(x => x[0] === sc)[1];
+    const txt = {
+      '1': `${fmt(n[0])} points after cropping, coloured by height. The rings on the road are the scan lines.`,
+      '2': `${fmt(n[1])} of them are ground (blue) and are removed; the red points are what is left to group.`,
+      '3': `${n[2]} clusters, one colour each. Only some of them are vehicles.`,
+      '4': `${n[3]} confident vehicles (solid boxes) and ${n[4]} uncertain candidates (dashed).`}[st];
+    img.src = `img/steps-${sc}-${st}.jpg`;
+    img.alt = `${name}, frame ${s.f}: ${txt}`;
+    read.innerHTML = `<b>${esc(name)}, frame ${s.f}.</b> ${esc(txt)}`;
+  }
+  segButtons($('stbtn'), [['1', '1 · Cropped scan'], ['2', '2 · Ground removed'], ['3', '3 · Clusters'], ['4', '4 · Vehicles']], st, v => { st = v; upd(); });
+  segButtons($('stchips'), SC, sc, v => { sc = v; upd(); });
+  upd();
+}
+
+/* ---------- 3D viewer of one simulated scan ---------- */
+{
+  const box = $('v3'), cv = $('v3c'), stat = $('v3stat'), read = $('v3read');
+  let S = null, mode = 'rings', yaw, pitch, dist, theme = '';
+  const tgt = [12, 0, 0];
+  const home = () => { yaw = Math.PI - 0.45; pitch = 0.48; dist = 36; };
+  home();
+  const MODES = [['rings', 'Scan lines'], ['height', 'Height'], ['ground', 'Ground removed'], ['veh', 'Vehicles']];
+  segButtons($('v3modes'), MODES, mode, v => { mode = v; text(); req(); });
+  function colors() {
+    const n = S.n, dark = isDark(), col = {};
+    const gr = rgb(css('--gr')), ob = rgb(css('--ob')), c1 = rgb(css('--c1')), mu = rgb(css('--muted')), dim = rgb(css('--dim'));
+    const veh = new Set(S.dets.map((d, k) => d.conf >= 0.15 ? k : -1).filter(k => k >= 0));
+    for (const m of ['rings', 'height', 'ground', 'veh']) col[m] = new Uint32Array(n);
+    const ringC = Array.from({length: 32}, (_, k) => pack(hsl(18 + k / 31 * 215, 78, (dark ? 60 : 44) + (k % 2 ? 8 : 0))));
+    for (let i = 0; i < n; i++) {
+      const L = S.lab[i], z = S.p[3 * i + 2];
+      col.rings[i] = ringC[S.ring[i]];
+      const t = (z + 0.3) / 3.3;
+      col.height[i] = pack(viridis(dark ? 0.15 + 0.85 * t : t));
+      col.ground[i] = pack(L === -3 ? gr : ob);
+      col.veh[i] = pack(L === -3 ? gr : (L >= 0 && veh.has(L)) ? c1 : (L >= 0 ? mu : dim));
+    }
+    S.col = col; theme = css('--bg');
+  }
+  function view(W, H) {
+    const cp = Math.cos(pitch);
+    const C = [tgt[0] + dist * cp * Math.cos(yaw), tgt[1] + dist * cp * Math.sin(yaw), tgt[2] + dist * Math.sin(pitch)];
+    let f = [tgt[0] - C[0], tgt[1] - C[1], tgt[2] - C[2]]; const fl = Math.hypot(...f); f = f.map(v => v / fl);
+    let r = [f[1], -f[0], 0]; const rl = Math.hypot(...r) || 1; r = r.map(v => v / rl);
+    const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+    return {C, f, r, u, F: 0.9 * Math.min(W * 1.6, H * 1.7), cx: W / 2, cy: H / 2};
+  }
+  let img = null, zb = null;
+  function draw() {
+    const {x: ctx, w, h, d} = fit(cv);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+    if (!S) return;
+    if (theme !== css('--bg')) colors();
+    const W = cv.width, H = cv.height;
+    if (!img || img.width !== W || img.height !== H) { img = ctx.createImageData(W, H); zb = new Float32Array(W * H); }
+    const buf = new Uint32Array(img.data.buffer); buf.fill(0); zb.fill(Infinity);
+    const V = view(W, H), P = S.p, col = S.col[mode], s0 = d > 1.4 ? 2 : 1;
+    for (let i = 0; i < S.n; i++) {
+      const px = P[3 * i] - V.C[0], py = P[3 * i + 1] - V.C[1], pz = P[3 * i + 2] - V.C[2];
+      const z = px * V.f[0] + py * V.f[1] + pz * V.f[2]; if (z < 0.5) continue;
+      const sx = V.cx + V.F * (px * V.r[0] + py * V.r[1] + pz * V.r[2]) / z;
+      const sy = V.cy - V.F * (px * V.u[0] + py * V.u[1] + pz * V.u[2]) / z;
+      const s = z < 18 ? s0 + 1 : s0, ix = sx | 0, iy = sy | 0;
+      for (let a = 0; a < s; a++) for (let b = 0; b < s; b++) {
+        const X = ix + a, Y = iy + b; if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+        const k = Y * W + X; if (z < zb[k]) { zb[k] = z; buf[k] = col[i]; }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    const Vc = view(w, h);
+    const proj = ([X, Y, Z]) => { const px = X - Vc.C[0], py = Y - Vc.C[1], pz = Z - Vc.C[2]; const z = px * Vc.f[0] + py * Vc.f[1] + pz * Vc.f[2]; if (z < 0.5) return null; return [Vc.cx + Vc.F * (px * Vc.r[0] + py * Vc.r[1] + pz * Vc.r[2]) / z, Vc.cy - Vc.F * (px * Vc.u[0] + py * Vc.u[1] + pz * Vc.u[2]) / z]; };
+    const box3 = (poly, z0, z1, color, dash, fill) => {
+      const lo = poly.map(([x, y]) => proj([x, y, z0])), hi = poly.map(([x, y]) => proj([x, y, z1]));
+      if (lo.some(p => !p) || hi.some(p => !p)) return;
+      if (fill) { ctx.beginPath(); hi.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); }
+      ctx.setLineDash(dash ? [5, 4] : []); ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.beginPath();
+      for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; ctx.moveTo(...lo[i]); ctx.lineTo(...lo[j]); ctx.moveTo(...hi[i]); ctx.lineTo(...hi[j]); ctx.moveTo(...lo[i]); ctx.lineTo(...hi[i]); }
+      ctx.stroke(); ctx.setLineDash([]);
+    };
+    const car = css('--car');
+    box3(boxPoly(1.3, 0, 4.6, 1.9, 0), 0, 1.5, car, false, rgba(car, 0.85));
+    const sp = proj(S.sensor); if (sp) { ctx.fillStyle = css('--c2'); ctx.beginPath(); ctx.arc(sp[0], sp[1], 4, 0, 7); ctx.fill(); }
+    if (mode === 'veh') {
+      const c1 = css('--c1');
+      ctx.font = '600 11px "Instrument Sans", sans-serif'; ctx.textAlign = 'center';
+      for (const b of S.dets) {
+        if (b.conf < 0.15) continue;
+        const [cx, cy, l, wd, yw] = b.full;
+        box3(boxPoly(cx, cy, l, wd, yw), b.z0, b.z0 + b.top, c1, b.conf < 0.35, null);
+        const q = proj([cx, cy, b.z0 + b.top + 0.6]);
+        if (q) { ctx.fillStyle = c1; ctx.fillText(b.conf.toFixed(2), q[0], q[1]); }
+      }
+    }
+  }
+  function text() {
+    if (!S) return;
+    const c = S.counts;
+    read.innerHTML = {
+      rings: `<b>${fmt(c.cropped)}</b> points from one turn of the sensor, on <b>32</b> scan lines. On the road, neighbouring rings are 0.17&nbsp;m apart at 3&nbsp;m from the sensor, but 13&nbsp;m apart between 26 and 40&nbsp;m.`,
+      height: `Coloured by height above the road, from dark at the ground to yellow at 3&nbsp;m. Car roofs sit at about 1.5&nbsp;m; the wall, the bus shelter and the tree are taller.`,
+      ground: `The slope-limited grid calls <b>${fmt(c.ground)}</b> points ground (pale blue). The <b>${fmt(c.clustered)}</b> red points end up in clusters.`,
+      veh: `<b>${c.clusters}</b> clusters, <b>${c.confident}</b> reported as vehicles. Seven score 1.00. Four score 0.60 because only one face of them is visible: the car behind me, the car in front, the oncoming truck, and a 1.6&nbsp;m bush 25&nbsp;m ahead that looks like the back of a car.`}[mode];
+  }
+  let drag = null, pend = false;
+  const req = () => { if (!pend) { pend = true; requestAnimationFrame(() => { pend = false; draw(); }); } };
+  box.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; drag = [e.clientX, e.clientY]; box.setPointerCapture(e.pointerId); });
+  box.addEventListener('pointermove', e => {
+    if (!drag) return;
+    yaw -= (e.clientX - drag[0]) * 0.008;
+    pitch = Math.max(0.08, Math.min(1.45, pitch + (e.clientY - drag[1]) * 0.006));
+    drag = [e.clientX, e.clientY]; req();
+  });
+  const end = () => { drag = null; };
+  box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+  box.addEventListener('keydown', e => {
+    const k = e.key;
+    if (k === 'ArrowLeft') yaw += 0.08; else if (k === 'ArrowRight') yaw -= 0.08;
+    else if (k === 'ArrowUp') pitch = Math.min(1.45, pitch + 0.06); else if (k === 'ArrowDown') pitch = Math.max(0.08, pitch - 0.06);
+    else return;
+    e.preventDefault(); req();
+  });
+  $('v3in').addEventListener('click', () => { dist = Math.max(10, dist * 0.8); req(); });
+  $('v3out').addEventListener('click', () => { dist = Math.min(130, dist * 1.25); req(); });
+  $('v3reset').addEventListener('click', () => { home(); req(); });
+  watch(box, req);
+  getJSON('data/scan.json').then(d => {
+    const xyz = dec(d.xyz, Int16Array), n = d.n, p = new Float32Array(3 * n);
+    for (let i = 0; i < 3 * n; i++) p[i] = xyz[i] / 100;
+    S = {n, p, ring: dec(d.ring, Uint8Array), lab: dec(d.lab, Int16Array), dets: d.dets, counts: d.counts, sensor: d.sensor};
+    stat.textContent = 'Drag to rotate';
+    text(); req();
+  }).catch(() => { stat.textContent = 'Could not load the scan.'; });
+}
+
+/* ---------- spacing: the 32 lines seen from the side ---------- */
+{
+  const cv = $('spc'), Rin = $('spR'), out = $('spRo'), read = $('spread');
+  const BOT = 0.25, TOP = 1.5, LEN = 4.5;
+  let R = 20, sweep = null;
+  SUMM.then(d => { sweep = d.sweep; text(); }).catch(() => {});
+  function hits(R) {
+    const o = [];
+    ELEV.forEach((e, k) => {
+      const t = Math.tan(e * D2R), zf = HS + R * t;
+      if (zf >= BOT && zf <= TOP) o.push({k, x: R, z: zf, face: true});
+      else if (zf > TOP && t < 0) { const xr = (TOP - HS) / t; if (xr >= R && xr <= R + LEN) o.push({k, x: xr, z: TOP, face: false}); }
+    });
+    return o;
+  }
+  function draw() {
+    const {x: c, w, h} = fit(cv);
+    c.clearRect(0, 0, w, h);
+    const ink = css('--ink'), mut = css('--muted'), c2 = css('--c2');
+    const x0 = 16, x1 = w - 16, xmin = -3.2, xmax = Math.max(R + LEN + 3, 16), zmax = 3.1, yb = h - 28, yt = 14;
+    const X = v => x0 + (v - xmin) / (xmax - xmin) * (x1 - x0), Z = v => yb - v / zmax * (yb - yt);
+    c.font = '12px "Instrument Sans", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    c.strokeStyle = mut; c.lineWidth = 1; c.beginPath(); c.moveTo(x0, Z(0)); c.lineTo(x1, Z(0)); c.stroke();
+    const step = xmax > 45 ? 10 : 5;
+    c.fillStyle = mut;
+    for (let v = 0; v <= xmax; v += step) { c.beginPath(); c.moveTo(X(v), Z(0)); c.lineTo(X(v), Z(0) + 4); c.stroke(); if (X(v) > x0 + 14) c.fillText(`${v} m`, X(v), h - 9); }
+    const H = hits(R);
+    ELEV.forEach((e, k) => {
+      const t = Math.tan(e * D2R), hh = H.find(o => o.k === k);
+      let xe, ze;
+      if (hh) { xe = hh.x; ze = hh.z; }
+      else if (t < 0) { xe = Math.min(xmax, -HS / t); ze = HS + xe * t; }
+      else { xe = xmax; ze = HS + xe * t; if (ze > zmax) { xe = (zmax - HS) / t; ze = zmax; } }
+      c.strokeStyle = hh ? c2 : rgba(mut, 0.32); c.lineWidth = hh ? 1.6 : 1;
+      c.beginPath(); c.moveTo(X(0), Z(HS)); c.lineTo(X(xe), Z(ze)); c.stroke();
+    });
+    // my car and the sensor
+    c.fillStyle = css('--car'); c.fillRect(X(-2.6), Z(1.5), X(1.9) - X(-2.6), Z(0.25) - Z(1.5));
+    c.fillRect(X(-0.15), Z(HS), X(0.15) - X(-0.15), Z(1.5) - Z(HS));
+    c.fillStyle = c2; c.beginPath(); c.arc(X(0), Z(HS), 4, 0, 7); c.fill();
+    // the other car
+    c.fillStyle = rgba(ink, 0.08); c.strokeStyle = ink; c.lineWidth = 1.4;
+    c.beginPath(); c.rect(X(R), Z(TOP), X(R + LEN) - X(R), Z(BOT) - Z(TOP)); c.fill(); c.stroke();
+    c.fillStyle = ink;
+    for (const wx of [R + 0.8, R + LEN - 0.8]) { c.beginPath(); c.arc(X(wx), Z(0.28), Math.max(3, Math.min(9, Z(0) - Z(0.28))), 0, 7); c.fill(); }
+    c.fillStyle = c2;
+    for (const o of H) { c.beginPath(); c.arc(X(o.x), Z(o.z), 3.2, 0, 7); c.fill(); }
+    // the gap between two neighbouring lines on the car's face
+    const face = H.filter(o => o.face).sort((a, b) => b.z - a.z);
+    const gx = X(R) - 10;
+    if (face.length >= 2) {
+      const a = face[0].z, b = face[1].z;
+      c.strokeStyle = ink; c.lineWidth = 1; c.beginPath(); c.moveTo(gx, Z(a)); c.lineTo(gx - 5, Z(a)); c.lineTo(gx - 5, Z(b)); c.lineTo(gx, Z(b)); c.stroke();
+      c.fillStyle = ink; c.textAlign = 'right'; c.fillText(`Δs = ${(a - b).toFixed(2)} m`, gx - 9, (Z(a) + Z(b)) / 2 + 4);
+    }
+    c.textAlign = 'left'; c.fillStyle = mut; c.fillText('sensor 1.84 m', X(0) + 8, Z(HS) - 6);
+  }
+  function text() {
+    const H = hits(R), n = H.length, [dh, dv] = spacing(R), top = n ? Math.max(...H.map(o => o.z)) : null;
+    let s = `At <b>${R} m</b>, neighbouring lines are <b>${dv.toFixed(2)} m</b> apart on the car, and points on one line ${dh.toFixed(2)} m apart. <b>${n}</b> line${n === 1 ? '' : 's'} hit${n === 1 ? 's' : ''} the car. `;
+    s += top == null ? 'Nothing hits the body, so its height cannot be measured at all. ' : `The highest one hits ${(TOP - top).toFixed(2)} m below the roof, so the car looks ${top.toFixed(2)} m tall. `;
+    s += `My point model expects about <b>${Math.round(nExp(R))}</b> points on a car here.`;
+    if (sweep) {
+      const rs = [...new Set(sweep.map(r => r[0]))], near = rs.reduce((a, b) => Math.abs(b - R) < Math.abs(a - R) ? b : a);
+      const rear = sweep.find(r => r[0] === near && r[1] === 0), cor = sweep.find(r => r[0] === near && r[1] === 1);
+      if (rear && cor) s += `<br>My simulator at ${near} m: ${rear[2]} points on the car seen from behind and ${cor[2]} from a corner, on ${cor[4]} scan line${cor[4] === 1 ? '' : 's'}; confidence ${rear[3].toFixed(2)} and ${cor[3].toFixed(2)}.`;
+    }
+    read.innerHTML = s;
+  }
+  const set = v => { R = +v; Rin.value = R; out.value = `${R} m`; draw(); text(); };
+  Rin.addEventListener('input', () => set(Rin.value));
+  $('spq').addEventListener('click', e => { const b = e.target.closest('button'); if (b) set(b.dataset.r); });
+  watch($('spfig'), draw);
+  text();
+}
+
+/* ---------- ground models on the hill ---------- */
+{
+  const side = $('hillside'), bev = $('hillbev'), read = $('hillread');
+  let H = null, m = 'grid', summ = null;
+  SUMM.then(d => { summ = d.scenes; text(); }).catch(() => {});
+  segButtons($('hillbtn'), [['grid', 'Slope-limited grid (mine)'], ['ransac', 'One RANSAC plane']], m, v => { m = v; drawAll(); });
+  const colOf = () => [css('--gr'), css('--ob'), css('--dim')];
+  function drawSide() {
+    const {x: c, w, h} = fit(side); c.clearRect(0, 0, w, h); if (!H) return;
+    const x0 = 34, x1 = w - 22, y0 = 26, y1 = h - 24, xmin = -10, xmax = 50, zmin = -0.6, zmax = 4.6;
+    const X = v => x0 + (v - xmin) / (xmax - xmin) * (x1 - x0), Z = v => y1 - (v - zmin) / (zmax - zmin) * (y1 - y0);
+    const mut = css('--muted'), ink = css('--ink');
+    c.font = '11.5px "Instrument Sans", sans-serif'; c.fillStyle = mut; c.strokeStyle = rgba(mut, 0.25); c.lineWidth = 1;
+    c.textAlign = 'right';
+    for (const z of [0, 2, 4]) { c.beginPath(); c.moveTo(x0, Z(z)); c.lineTo(x1, Z(z)); c.stroke(); c.fillText(`${z} m`, x0 - 5, Z(z) + 4); }
+    c.textAlign = 'center';
+    for (let v = 0; v <= 50; v += 10) c.fillText(`${v} m`, X(v), h - 7);
+    const lab = H.lab[m], P = H.p, cols = colOf();
+    for (let i = 0; i < H.n; i++) {
+      const y = P[3 * i + 1]; if (Math.abs(y) > 8) continue;
+      const x = P[3 * i], z = P[3 * i + 2]; if (x < xmin || x > xmax) continue;
+      c.fillStyle = cols[lab[i]]; c.fillRect(X(x) - 1, Z(z) - 1, 2, 2);
+    }
+    c.setLineDash([6, 4]); c.strokeStyle = css('--ok'); c.lineWidth = 1.6; c.beginPath();
+    c.moveTo(X(xmin), Z(0)); c.lineTo(X(H.d.hill_x), Z(0)); c.lineTo(X(xmax), Z(0.08 * (xmax - H.d.hill_x))); c.stroke(); c.setLineDash([]);
+    const pr = H.d[m].prof, px0 = H.d[m].prof_x0, pdx = H.d[m].prof_dx;
+    c.strokeStyle = ink; c.lineWidth = 2.2; c.beginPath(); let on = false;
+    pr.forEach((v, i) => { const x = px0 + i * pdx; if (v == null || x < xmin || x > xmax) { on = false; return; } if (on) c.lineTo(X(x), Z(v)); else { c.moveTo(X(x), Z(v)); on = true; } });
+    c.stroke();
+    c.fillStyle = css('--car'); c.fillRect(X(-1), Z(1.5), X(3.6) - X(-1), Z(0) - Z(1.5));
+  }
+  function drawBev() {
+    const {x: c, w, h} = fit(bev); c.clearRect(0, 0, w, h); if (!H) return;
+    const xmin = -10, xmax = 50, ymin = -13, ymax = 13, pad = 16;
+    const s = Math.min((w - 2 * pad) / (xmax - xmin), (h - 2 * pad) / (ymax - ymin));
+    const ox = (w - s * (xmax - xmin)) / 2, oy = (h - s * (ymax - ymin)) / 2;
+    const X = v => ox + (v - xmin) * s, Y = v => oy + (ymax - v) * s;
+    const lab = H.lab[m], P = H.p, cols = colOf(), mut = css('--muted');
+    for (let i = 0; i < H.n; i++) {
+      const x = P[3 * i], y = P[3 * i + 1]; if (x < xmin || x > xmax || y < ymin || y > ymax) continue;
+      c.fillStyle = cols[lab[i]]; c.fillRect(X(x) - 0.75, Y(y) - 0.75, 1.5, 1.5);
+    }
+    c.strokeStyle = rgba(mut, 0.8); c.setLineDash([3, 4]); c.lineWidth = 1; c.beginPath(); c.moveTo(X(H.d.hill_x), Y(ymax)); c.lineTo(X(H.d.hill_x), Y(ymin)); c.stroke(); c.setLineDash([]);
+    c.fillStyle = mut; c.font = '11.5px "Instrument Sans", sans-serif'; c.textAlign = 'left'; c.fillText('road starts to climb', X(H.d.hill_x) + 5, Y(ymin) - 6);
+    const c1 = css('--c1');
+    for (const b of H.d[m].boxes) {
+      const [cx, cy, l, wd, yw] = b.full;
+      strokePoly(c, boxPoly(cx, cy, l, wd, yw).map(([x, y]) => [X(x), Y(y)]), c1, 1.6, b.conf < 0.35 ? [4, 3] : null);
+    }
+    const e = boxPoly(1.3, 0, 4.6, 1.9, 0).map(([x, y]) => [X(x), Y(y)]); strokePoly(c, e, css('--car'), 1, null, css('--car'));
+  }
+  function text() {
+    if (!H) return;
+    const d = H.d[m], e = summ && summ[m === 'grid' ? 'synthetic_slope_grid' : 'synthetic_slope_ransac'];
+    read.innerHTML = `<b>${m === 'grid' ? 'Slope-limited grid' : 'One RANSAC plane'}</b>: ${fmt(d.obstacle)} points end up in clusters and <b>${d.confident}</b> vehicles are reported in this scan.` +
+      (e ? ` Over the whole 40-frame hill: recall <b>${e.recall[0].toFixed(2)}</b>, precision <b>${e.precision[0].toFixed(2)}</b>.` : '');
+  }
+  const drawAll = () => { drawSide(); drawBev(); text(); };
+  watch(side, drawSide); watch(bev, drawBev);
+  getJSON('data/hill.json').then(d => {
+    const xyz = dec(d.xyz, Int16Array);
+    H = {d, n: d.n, p: Float32Array.from(xyz, v => v / 100), lab: {grid: dec(d.grid.lab, Uint8Array), ransac: dec(d.ransac.lab, Uint8Array)}};
+    drawAll();
+  }).catch(() => { read.textContent = 'Could not load the hill scan.'; });
+}
+
+/* ---------- clustering with four tolerances (port of components()) ---------- */
+{
+  const cv = $('clc'), read = $('clread');
+  const NAMES = ['parked car', 'parked car', 'parked car right behind it', 'parked car', 'parked car', 'parked car', 'parked car', 'lead car', 'oncoming car', 'oncoming truck', 'far car', 'car behind me', 'bush', 'bush', 'pole', 'pole', 'tree', 'bus shelter', 'pedestrian'];
+  const MODES = [['0.4', 'Fixed 0.4 m'], ['0.55', 'Fixed 0.55 m'], ['mine', 'Mine: grows with range'], ['1.2', 'Fixed 1.2 m']];
+  let C = null, mode = 'mine', res = null;
+  function clusterCells(xy, tol) {
+    const n = tol.length, par = new Int32Array(n); for (let i = 0; i < n; i++) par[i] = i;
+    const find = i => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const dx = xy[2 * i] - xy[2 * j], dy = xy[2 * i + 1] - xy[2 * j + 1], t = (tol[i] + tol[j]) / 2;
+      if (dx * dx + dy * dy < t * t) { const a = find(i), b = find(j); if (a !== b) par[a] = b; }
+    }
+    const lab = new Int32Array(n), ids = new Map();
+    for (let i = 0; i < n; i++) { const r = find(i); if (!ids.has(r)) ids.set(r, ids.size); lab[i] = ids.get(r); }
+    return lab;
+  }
+  function run() {
+    const n = C.n, tol = new Float64Array(n);
+    for (let i = 0; i < n; i++) tol[i] = mode === 'mine' ? Math.min(C.tmax, Math.max(C.t0, C.t0 + C.tr * C.r[i])) : +mode;
+    const lab = clusterCells(C.xy, tol), K = Math.max(...lab) + 1, pts = new Float64Array(K);
+    for (let i = 0; i < n; i++) pts[lab[i]] += C.cnt[i];
+    const good = Array.from(pts, p => p >= C.minp);
+    const split = [], merged = [];
+    C.kinds.forEach((k, v) => {
+      if (k !== 'vehicle') return;
+      const per = new Map(); let tot = 0;
+      for (let i = 0; i < n; i++) if (C.oid[i] === v) { per.set(lab[i], (per.get(lab[i]) || 0) + 1); tot++; }
+      if (!tot) return;
+      if ([...per].filter(([l, c]) => c >= 0.15 * tot && good[l]).length > 1) split.push(v);
+    });
+    for (let l = 0; l < K; l++) {
+      if (!good[l]) continue;
+      const per = new Map();
+      for (let i = 0; i < n; i++) if (lab[i] === l && C.oid[i] >= 0) per.set(C.oid[i], (per.get(C.oid[i]) || 0) + C.cnt[i]);
+      const objs = [...per].filter(([, c]) => c >= 5).map(([o]) => o);
+      if (objs.length > 1 && objs.some(o => C.kinds[o] === 'vehicle')) merged.push({l, objs});
+    }
+    const order = [...Array(K).keys()].filter(l => good[l]).sort((a, b) => cx(lab, a) - cx(lab, b));
+    const colorOf = new Map(order.map((l, i) => [l, i]));
+    res = {lab, good, split, merged, colorOf, K: good.filter(Boolean).length};
+    draw(); text();
+  }
+  function cx(lab, l) { let s = 0, k = 0; for (let i = 0; i < C.n; i++) if (lab[i] === l) { s += C.xy[2 * i]; k++; } return k ? s / k : 0; }
+  function draw() {
+    const {x: c, w, h} = fit(cv); c.clearRect(0, 0, w, h); if (!C || !res) return;
+    const narrow = w < 560, xmin = narrow ? -12 : -15, xmax = narrow ? 26 : 45, ymin = -11, ymax = 11, pad = 12;
+    const s = Math.min((w - 2 * pad) / (xmax - xmin), (h - 2 * pad) / (ymax - ymin));
+    const ox = (w - s * (xmax - xmin)) / 2, oy = (h - s * (ymax - ymin)) / 2;
+    const X = v => ox + (v - xmin) * s, Y = v => oy + (ymax - v) * s, cs = Math.max(2, 0.15 * s);
+    const dim = css('--dim'), dark = isDark();
+    for (let i = 0; i < C.n; i++) {
+      const l = res.lab[i];
+      const base = CAT[res.colorOf.get(l) % CAT.length];
+      c.fillStyle = res.good[l] ? (dark ? mixW(base, 0.3) : base) : dim;
+      c.fillRect(X(C.xy[2 * i]) - cs / 2, Y(C.xy[2 * i + 1]) - cs / 2, cs, cs);
+    }
+    const ring = (idx, color) => {
+      if (!idx.length) return;
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const i of idx) { const x = C.xy[2 * i], y = C.xy[2 * i + 1]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      c.strokeStyle = color; c.lineWidth = 2; c.beginPath();
+      c.ellipse(X((x0 + x1) / 2), Y((y0 + y1) / 2), Math.max(9, (x1 - x0) / 2 * s + 8), Math.max(9, (y1 - y0) / 2 * s + 8), 0, 0, 7); c.stroke();
+    };
+    const all = [...Array(C.n).keys()];
+    for (const v of res.split) ring(all.filter(i => C.oid[i] === v), css('--pt'));
+    for (const g of res.merged) ring(all.filter(i => res.lab[i] === g.l), css('--c2'));
+    const car = css('--car');
+    strokePoly(c, boxPoly(1.3, 0, 4.6, 1.9, 0).map(([x, y]) => [X(x), Y(y)]), car, 1, null, car);
+  }
+  function text() {
+    const lbl = MODES.find(x => x[0] === mode)[1];
+    const sp = res.split.map(v => NAMES[v]), mg = res.merged.map(g => g.objs.map(o => NAMES[o]).join(' + '));
+    let s = `<b>${esc(lbl)}</b>: ${res.K} clusters. `;
+    s += sp.length ? `<span class="cp">Split</span>: ${sp.length} car${sp.length > 1 ? 's' : ''} fall${sp.length > 1 ? '' : 's'} apart (${esc(sp.join(', '))}). ` : 'No car falls apart. ';
+    s += mg.length ? `<span class="c2">Merged</span>: ${esc(mg.join('; '))}.` : 'Nothing is glued together.';
+    if (mode === 'mine') s += ' Both mistakes are fixed by the next steps: the merge step rejoins the bumper and the windscreen of the car behind me, and the split step separates the two parked cars.';
+    read.innerHTML = s;
+  }
+  segButtons($('clbtn'), MODES, mode, v => { mode = v; if (C) run(); });
+  watch(cv, draw);
+  getJSON('data/cells.json').then(d => {
+    const ij = dec(d.ij, Int16Array), n = d.n, xy = new Float64Array(2 * n), r = new Float64Array(n);
+    for (let i = 0; i < 2 * n; i++) xy[i] = (ij[i] + 0.5) * d.cell;
+    for (let i = 0; i < n; i++) r[i] = Math.hypot(xy[2 * i] - d.sensor[0], xy[2 * i + 1] - d.sensor[1]);
+    C = {n, xy, r, cnt: dec(d.cnt, Uint8Array), oid: dec(d.oid, Int8Array), kinds: d.kinds, t0: d.tol0, tr: d.tol_r, tmax: d.tol_max, minp: d.min_pts};
+    run();
+  }).catch(() => { read.textContent = 'Could not load the cells.'; });
+}
+
+/* ---------- L-shape fitting on one simulated car (port of sim.py + box.py) ---------- */
+{
+  const cv = $('lsc'), sc = $('lss'), yawI = $('lsyaw'), RI = $('lsR'), read = $('lsread');
+  const AZ = 20 * D2R;
+  let trial = null, st = null;
+  function rayBox(dx, dy, dz, o, c, size, yaw) {
+    const co = Math.cos(-yaw), si = Math.sin(-yaw), ox = o[0] - c[0], oy = o[1] - c[1], oz = o[2] - c[2];
+    const lo = [co * ox - si * oy, si * ox + co * oy, oz], ld = [co * dx - si * dy, si * dx + co * dy, dz];
+    let tmin = -Infinity, tmax = Infinity;
+    for (let a = 0; a < 3; a++) {
+      const hh = size[a] / 2;
+      if (Math.abs(ld[a]) < 1e-12) { if (lo[a] < -hh || lo[a] > hh) return Infinity; continue; }
+      let t1 = (-hh - lo[a]) / ld[a], t2 = (hh - lo[a]) / ld[a];
+      if (t1 > t2) { const t = t1; t1 = t2; t2 = t; }
+      if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2;
+    }
+    return (tmax >= Math.max(tmin, 0) && tmin > 0.3) ? tmin : Infinity;
+  }
+  function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function scanCar(x, y, yaw) {
+    const l = 4.5, w = 1.8, h = 1.6, bh = 0.62 * h, ccx = x - 0.08 * l * Math.cos(yaw), ccy = y - 0.08 * l * Math.sin(yaw);
+    const boxes = [[[x, y, 0.3 + (bh - 0.3) / 2], [l, w, bh - 0.3]], [[ccx, ccy, bh + (h - bh) / 2], [0.55 * l, w * 0.9, h - bh]]];
+    const rnd = mulberry(7), gauss = () => { let u = 0; while (!u) u = rnd(); const v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+    const o = [0, 0, HS], az0 = Math.atan2(y, x), half = Math.asin(Math.min(1, 3.2 / Math.max(Math.hypot(x, y), 3.3))), out = [];
+    for (let j = 0; j < 1091; j++) {
+      const a = (-180 + j * 0.33) * D2R; let da = a - az0; da = Math.atan2(Math.sin(da), Math.cos(da));
+      if (Math.abs(da) > half) continue;
+      for (let r = 0; r < 32; r++) {
+        const e = ELEV[r] * D2R, dx = Math.cos(e) * Math.cos(a), dy = Math.cos(e) * Math.sin(a), dz = Math.sin(e);
+        let best = dz < 0 ? -HS / dz : Infinity, hit = false;
+        for (const [c, s] of boxes) { const t = rayBox(dx, dy, dz, o, c, s, yaw); if (t < best) { best = t; hit = true; } }
+        if (!hit || best > 70 || rnd() <= 0.04) continue;
+        const t = best + 0.02 * gauss(), z = HS + dz * t;
+        if (z > 0.25 && z < 2.0) out.push([dx * t, dy * t, r]);
+      }
+    }
+    return out;
+  }
+  function scores(xy) {
+    let mx = 0, my = 0; for (const p of xy) { mx += p[0]; my += p[1]; } mx /= xy.length; my /= xy.length;
+    const out = new Float64Array(90), A = new Float64Array(xy.length), B = new Float64Array(xy.length);
+    for (let k = 0; k < 90; k++) {
+      const c = Math.cos(k * D2R), s = Math.sin(k * D2R); let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      xy.forEach((p, i) => { const X = p[0] - mx, Y = p[1] - my; A[i] = X * c + Y * s; B[i] = -X * s + Y * c; a0 = Math.min(a0, A[i]); a1 = Math.max(a1, A[i]); b0 = Math.min(b0, B[i]); b1 = Math.max(b1, B[i]); });
+      let t = 0; for (let i = 0; i < xy.length; i++) t += 1 / Math.max(Math.min(a1 - A[i], A[i] - a0, b1 - B[i], B[i] - b0), 0.05);
+      out[k] = t;
+    }
+    return out;
+  }
+  function boxAt(xy, k) {
+    let mx = 0, my = 0; for (const p of xy) { mx += p[0]; my += p[1]; } mx /= xy.length; my /= xy.length;
+    const c = Math.cos(k * D2R), s = Math.sin(k * D2R); let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const p of xy) { const X = p[0] - mx, Y = p[1] - my, A = X * c + Y * s, B = -X * s + Y * c; a0 = Math.min(a0, A); a1 = Math.max(a1, A); b0 = Math.min(b0, B); b1 = Math.max(b1, B); }
+    const cx = mx + c * (a0 + a1) / 2 - s * (b0 + b1) / 2, cy = my + s * (a0 + a1) / 2 + c * (b0 + b1) / 2, la = a1 - a0, lb = b1 - b0;
+    return la >= lb ? {cx, cy, l: la, w: lb, yaw: Math.atan2(s, c)} : {cx, cy, l: lb, w: la, yaw: Math.atan2(c, -s)};
+  }
+  function complete(box, L = 4.2, W = 1.75) {
+    const b = {...box}; let u = [Math.cos(b.yaw), Math.sin(b.yaw)], v = [-u[1], u[0]];
+    const los = [b.cx, b.cy], dot = (p, q) => p[0] * q[0] + p[1] * q[1], sg = x => x > 0 ? 1 : x < 0 ? -1 : 0;
+    if (b.l < 2.7 && Math.abs(dot(los, v)) > Math.abs(dot(los, u))) { [b.l, b.w] = [b.w, b.l]; b.yaw += Math.PI / 2; u = [Math.cos(b.yaw), Math.sin(b.yaw)]; v = [-u[1], u[0]]; }
+    let c = [b.cx, b.cy];
+    if (b.l < L) { const g = sg(dot(los, u) + 1e-9) * (L - b.l) / 2; c = [c[0] + u[0] * g, c[1] + u[1] * g]; b.l = L; }
+    if (b.w < W) { const g = sg(dot(los, v) + 1e-9) * (W - b.w) / 2; c = [c[0] + v[0] * g, c[1] + v[1] * g]; b.w = W; }
+    b.cx = c[0]; b.cy = c[1]; return b;
+  }
+  function compute() {
+    const yd = +yawI.value, R = +RI.value, x = R * Math.cos(AZ), y = R * Math.sin(AZ);
+    const pts = scanCar(x, y, yd * D2R), xy = pts.map(p => [p[0], p[1]]);
+    let b = null, c = null, s = null, k = 0;
+    if (xy.length >= 3) { s = scores(xy); for (let i = 1; i < 90; i++) if (s[i] > s[k]) k = i; b = Object.assign(boxAt(xy, k), {k}); c = complete(b); }
+    st = {yd, R, x, y, pts, xy, b, c, s};
+    $('lsyawo').value = `${yd}°`; $('lsRo').value = `${R} m`;
+  }
+  function draw() {
+    const {x: g, w, h} = fit(cv); g.clearRect(0, 0, w, h); if (!st) return;
+    const half = 4.6, s = Math.min(w, h) / (2 * half + 0.6), X = v => w / 2 + (v - st.x) * s, Y = v => h / 2 - (v - st.y) * s;
+    const mut = css('--muted'), ink = css('--ink');
+    g.strokeStyle = rgba(mut, 0.18); g.lineWidth = 1;
+    for (let v = Math.ceil(st.x - w / s / 2); v <= st.x + w / s / 2; v++) { g.beginPath(); g.moveTo(X(v), 0); g.lineTo(X(v), h); g.stroke(); }
+    for (let v = Math.ceil(st.y - h / s / 2); v <= st.y + h / s / 2; v++) { g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(w, Y(v)); g.stroke(); }
+    const P = q => q.map(([a, b]) => [X(a), Y(b)]);
+    strokePoly(g, P(boxPoly(st.x, st.y, 4.5, 1.8, st.yd * D2R)), css('--ok'), 1.6, [2, 3]);
+    g.fillStyle = rgba(ink, 0.78);
+    for (const p of st.pts) { g.beginPath(); g.arc(X(p[0]), Y(p[1]), 1.8, 0, 7); g.fill(); }
+    if (trial != null && st.xy.length >= 3) { const t = boxAt(st.xy, trial); strokePoly(g, P(boxPoly(t.cx, t.cy, t.l, t.w, t.yaw)), mut, 1.2, [1, 3]); }
+    if (st.b) {
+      strokePoly(g, P(boxPoly(st.c.cx, st.c.cy, st.c.l, st.c.w, st.c.yaw)), css('--c1'), 1.8, [6, 4]);
+      strokePoly(g, P(boxPoly(st.b.cx, st.b.cy, st.b.l, st.b.w, st.b.yaw)), css('--pt'), 2.2);
+    }
+    const ux = -st.x / st.R, uy = -st.y / st.R, ax = st.x + ux * 3.3, ay = st.y + uy * 3.3, bx = st.x + ux * 4.4, by = st.y + uy * 4.4;
+    g.strokeStyle = css('--c2'); g.fillStyle = css('--c2'); g.lineWidth = 2; g.beginPath(); g.moveTo(X(ax), Y(ay)); g.lineTo(X(bx), Y(by)); g.stroke();
+    const an = Math.atan2(-(by - ay), bx - ax); g.beginPath(); g.moveTo(X(bx), Y(by)); g.lineTo(X(bx) - 9 * Math.cos(an - 0.4), Y(by) + 9 * Math.sin(an - 0.4)); g.lineTo(X(bx) - 9 * Math.cos(an + 0.4), Y(by) + 9 * Math.sin(an + 0.4)); g.closePath(); g.fill();
+    g.font = '12px "Instrument Sans", sans-serif'; g.textAlign = 'center'; g.fillText('to sensor', X(bx), Y(by) + (uy > 0 ? -12 : 18));
+  }
+  function drawScore() {
+    const {x: g, w, h} = fit(sc); g.clearRect(0, 0, w, h); if (!st || !st.s) return;
+    const x0 = 14, x1 = w - 14, y0 = 32, y1 = h - 26, mx = Math.max(...st.s), X = k => x0 + k / 89 * (x1 - x0), Y = v => y1 - v / mx * (y1 - y0);
+    const mut = css('--muted'), pt = css('--pt');
+    g.strokeStyle = rgba(mut, 0.5); g.lineWidth = 1; g.beginPath(); g.moveTo(x0, y1); g.lineTo(x1, y1); g.stroke();
+    g.font = '11.5px "Instrument Sans", sans-serif'; g.fillStyle = mut; g.textAlign = 'center';
+    for (const k of [0, 30, 60, 89]) g.fillText(`${k}°`, X(k), h - 8);
+    const tr = st.yd % 90;
+    g.setLineDash([4, 3]); g.strokeStyle = css('--ok'); g.beginPath(); g.moveTo(X(tr), y0 - 6); g.lineTo(X(tr), y1); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = pt; g.lineWidth = 2; g.beginPath(); for (let k = 0; k < 90; k++) { k ? g.lineTo(X(k), Y(st.s[k])) : g.moveTo(X(k), Y(st.s[k])); } g.stroke();
+    g.fillStyle = pt; g.beginPath(); g.arc(X(st.b.k), Y(st.s[st.b.k]), 4.5, 0, 7); g.fill();
+    if (trial != null) { g.strokeStyle = mut; g.lineWidth = 1.2; g.beginPath(); g.moveTo(X(trial), y0 - 6); g.lineTo(X(trial), y1); g.stroke(); g.beginPath(); g.arc(X(trial), Y(st.s[trial]), 3.5, 0, 7); g.fillStyle = mut; g.fill(); }
+  }
+  function text() {
+    if (!st.b) { read.innerHTML = `Only ${st.pts.length} points land on the car: too few to fit a box.`; return; }
+    const rings = new Set(st.pts.map(p => p[2])).size, ev = Math.hypot(st.b.cx - st.x, st.b.cy - st.y), ec = Math.hypot(st.c.cx - st.x, st.c.cy - st.y);
+    let s = `<b>${st.pts.length}</b> points on <b>${rings}</b> scan line${rings === 1 ? '' : 's'}. Best heading <b>${st.b.k}°</b> (the true car: ${st.yd % 90}°; a rectangle repeats every 90°). ` +
+      `Fitted box ${st.b.l.toFixed(2)} × ${st.b.w.toFixed(2)} m, centre <b>${ev.toFixed(2)} m</b> from the true centre; after completion ${st.c.l.toFixed(2)} × ${st.c.w.toFixed(2)} m, <b>${ec.toFixed(2)} m</b>.`;
+    if (trial != null) s += ` Heading ${trial}° scores ${Math.round(100 * st.s[trial] / Math.max(...st.s))} % of the best.`;
+    read.innerHTML = s;
+  }
+  const all = () => { compute(); draw(); drawScore(); text(); };
+  yawI.addEventListener('input', () => { trial = null; all(); });
+  RI.addEventListener('input', () => { trial = null; all(); });
+  const PV = {c12: [60, 12], rear: [20, 18], side: [110, 25], c30: [35, 30]};
+  segButtons($('lspre'), [['c12', 'Corner, 12 m'], ['rear', 'Rear only, 18 m'], ['side', 'Side only, 25 m'], ['c30', 'Corner, 30 m']], 'c30', v => { [yawI.value, RI.value] = PV[v]; trial = null; all(); });
+  const pick = e => { if (!st || !st.s) return; const r = sc.getBoundingClientRect(); trial = Math.max(0, Math.min(89, Math.round((e.clientX - r.left - 14) / (r.width - 28) * 89))); draw(); drawScore(); text(); };
+  let down = false;
+  sc.addEventListener('pointerdown', e => { down = true; sc.setPointerCapture(e.pointerId); pick(e); });
+  sc.addEventListener('pointermove', e => { if (down || e.pointerType === 'mouse') pick(e); });
+  sc.addEventListener('pointerup', () => { down = false; }); sc.addEventListener('pointercancel', () => { down = false; });
+  watch(cv, draw); watch(sc, drawScore);
+  all();
+}
+
+/* ---------- confidence scatter of real candidates ---------- */
+{
+  const cv = $('cfc'), th = $('cfth'), tho = $('cftho'), read = $('cfread');
+  let D = null, s = '0655', hover = null, pos = [];
+  const x0 = 50, pr = 24, pt = 12, pb = 32;
+  function draw() {
+    const {x: c, w, h} = fit(cv); c.clearRect(0, 0, w, h); if (!D) return;
+    const X = R => x0 + R / 50 * (w - pr - x0), Y = n => h - pb - Math.log10(Math.max(n, 1)) / 4 * (h - pb - pt);
+    const mut = css('--muted'), ink = css('--ink'), c1 = css('--c1'), t = +th.value;
+    c.font = '11.5px "Instrument Sans", sans-serif'; c.lineWidth = 1;
+    c.textAlign = 'right'; c.fillStyle = mut;
+    for (const n of [1, 10, 100, 1000, 10000]) { c.strokeStyle = rgba(mut, 0.18); c.beginPath(); c.moveTo(x0, Y(n)); c.lineTo(w - pr, Y(n)); c.stroke(); c.fillText(fmt(n), x0 - 6, Y(n) + 4); }
+    c.textAlign = 'center';
+    for (let R = 0; R <= 50; R += 10) c.fillText(`${R} m`, X(R), h - 10);
+    const rows = D.scenes['scene-' + s].rows; pos = [];
+    const lo = rgba(mut, 0.38), hi = rgba(c1, 0.8);
+    for (const r of rows) { const px = X(r[0]), py = Y(r[1]); pos.push([px, py]); if (r[2] < t) { c.fillStyle = lo; c.fillRect(px - 1.5, py - 1.5, 3, 3); } }
+    for (const r of rows) { if (r[2] >= t) { c.fillStyle = hi; c.beginPath(); c.arc(X(r[0]), Y(r[1]), 2.3, 0, 7); c.fill(); } }
+    const curve = (k, dash) => { c.setLineDash(dash); c.strokeStyle = ink; c.lineWidth = 1.6; c.beginPath(); for (let R = 3; R <= 50; R += 0.5) { const v = k * nExp(R); R > 3 ? c.lineTo(X(R), Y(v)) : c.moveTo(X(R), Y(v)); } c.stroke(); c.setLineDash([]); };
+    curve(1, []); curve(0.3, [2, 3]);
+    c.fillStyle = ink; c.textAlign = 'left'; c.fillText('Nexp(R)', X(5.5), Y(nExp(5.5)) - 8);
+    if (hover != null) { const [px, py] = pos[hover]; c.strokeStyle = css('--pt'); c.lineWidth = 2; c.beginPath(); c.arc(px, py, 6, 0, 7); c.stroke(); }
+  }
+  function text() {
+    if (!D) return;
+    const e = D.scenes['scene-' + s], t = +th.value, k = Math.round((t - 0.15) / 0.05), cnt = e.counts[k], name = SC.find(x => x[0] === s)[1];
+    let out = `<b>${esc(name)}</b>: ${fmt(e.n)} candidate clusters with a confidence above 0, in ${e.frames} frames. At ≥ ${t.toFixed(2)}, <b>${fmt(cnt)}</b> of them are reported as vehicles (${Math.round(100 * cnt / e.n)} %).`;
+    if (hover != null) {
+      const [R, n, cf, fl] = e.rows[hover], f = D.flags[fl];
+      out += `<br>This cluster: ${R.toFixed(1)} m, <b>${n}</b> points (the model expects ${Math.round(nExp(R))}), confidence <b>${cf.toFixed(2)}</b>${f ? `, first flag “${esc(f)}”` : ', no flag'}.`;
+    }
+    read.innerHTML = out;
+  }
+  function near(e) {
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = null, bd = 144; pos.forEach(([px, py], i) => { const d = (px - x) ** 2 + (py - y) ** 2; if (d < bd) { bd = d; best = i; } });
+    if (best !== hover) { hover = best; draw(); text(); }
+  }
+  cv.addEventListener('pointermove', near); cv.addEventListener('pointerdown', near);
+  cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && hover != null) { hover = null; draw(); text(); } });
+  th.addEventListener('input', () => { tho.value = (+th.value).toFixed(2); draw(); text(); });
+  segButtons($('cfchips'), SC, s, v => { s = v; hover = null; draw(); text(); });
+  watch(cv, draw);
+  SCAT.then(d => { D = d; draw(); text(); }).catch(() => { read.textContent = 'Could not load the candidates.'; });
+}
+
+/* ---------- bars: false-positive flags and recall by distance ---------- */
+SUMM.then(d => {
+  const sceneKey = v => v === 'sim' ? 'synthetic' : 'scene-' + v;
+  const short = k => k.split(':')[0].replace(' (clutter with vehicle shape)', '');
+  const fp = v => {
+    const e = d.scenes[sceneKey(v)], rows = [...e.fp].sort((a, b) => b[1] - a[1]), mx = rows[0][1], tot = rows.reduce((a, x) => a + x[1], 0);
+    $('fpbars').innerHTML = rows.map(([k, n]) => `<div class="bar"><span>${esc(short(k))}</span><i style="width:${(n / mx * 100).toFixed(1)}%"></i><b>${n}</b></div>`).join('') +
+      `<div class="bar"><span><b>all false positives</b></span><span></span><b>${tot}</b></div>`;
+  };
+  segButtons($('fpchips'), SC, '0061', fp); fp('0061');
+  const rc = v => {
+    const e = d.scenes[sceneKey(v)];
+    $('rcbars').innerHTML = e.by_dist.map(([a, k, n]) => `<div class="bar rbar"><span>${esc(a.replace('-', '–'))}</span><i style="width:${n ? (k / n * 100).toFixed(1) : 0}%"></i><b>${n ? (k / n).toFixed(2) : '–'} <small style="font-weight:400;color:var(--muted)">${k}/${n}</small></b></div>`).join('');
+  };
+  segButtons($('rcchips'), [...SC, ['sim', 'Simulated']], '0655', rc); rc('0655');
+}).catch(() => {});
+
+/* ---------- tracking on the simulated street ---------- */
+{
+  const cv = $('trc'), ti = $('trt'), to = $('trto'), play = $('trplay'), read = $('trread');
+  let T = null, k = 0, mode = 'ego', timer = null;
+  const F = {tid: 0, cx: 1, cy: 2, l: 3, w: 4, yaw: 5, conf: 6, r: 7, rr: 8, trend: 9, speed: 10, ttc: 11, vx: 12, vy: 13, ok: 14};
+  segButtons($('trbtn'), [['ego', 'Seen from my car'], ['world', 'Seen from the map']], mode, v => { mode = v; draw(); });
+  function draw() {
+    const {x: c, w, h} = fit(cv); c.clearRect(0, 0, w, h); if (!T) return;
+    const fr = T.frames[k], ego = fr.ego;
+    const narrow = w < 560, [xmin, xmax] = mode === 'ego' ? (narrow ? [-12, 30] : [-16, 44]) : (narrow ? [-8, 40] : [-12, 76]), ymin = -11, ymax = 11, pad = 10;
+    const s = Math.min((w - 2 * pad) / (xmax - xmin), (h - 2 * pad) / (ymax - ymin));
+    const ox = (w - s * (xmax - xmin)) / 2, oy = (h - s * (ymax - ymin)) / 2;
+    const X = v => ox + (v - xmin) * s, Y = v => oy + (ymax - v) * s;
+    const at = (f, x, y) => mode === 'ego' ? [x, y] : [x + T.frames[f].ego[0], y + T.frames[f].ego[1]];
+    const mut = css('--muted'), ink = css('--ink');
+    c.strokeStyle = rgba(mut, 0.15); c.lineWidth = 1;
+    for (let v = Math.ceil(xmin / 10) * 10; v <= xmax; v += 10) { c.beginPath(); c.moveTo(X(v), Y(ymax)); c.lineTo(X(v), Y(ymin)); c.stroke(); }
+    c.font = '11px "Instrument Sans", sans-serif'; c.fillStyle = mut; c.textAlign = 'center';
+    for (let v = Math.ceil(xmin / 10) * 10; v <= xmax; v += 10) c.fillText(`${v} m`, X(v), Y(ymin) - 4);
+    const tails = new Map();
+    for (let f = Math.max(0, k - 10); f <= k; f++) for (const d of T.frames[f].dets) {
+      if (d[F.tid] <= 0) continue;
+      const p = at(f, d[F.cx], d[F.cy]); if (!tails.has(d[F.tid])) tails.set(d[F.tid], []); tails.get(d[F.tid]).push(p);
+    }
+    for (const [tid, ps] of tails) { if (ps.length < 2) continue; c.strokeStyle = rgba(tcol(tid), 0.55); c.lineWidth = 2.2; c.beginPath(); ps.forEach(([x, y], i) => i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y))); c.stroke(); }
+    for (const d of fr.dets) {
+      const [x, y] = at(k, d[F.cx], d[F.cy]), col = d[F.tid] > 0 ? tcol(d[F.tid]) : mut;
+      strokePoly(c, boxPoly(x, y, d[F.l], d[F.w], d[F.yaw]).map(([a, b]) => [X(a), Y(b)]), col, 1.7, d[F.conf] < 0.35 ? [4, 3] : null);
+      if (d[F.ok] && d[F.vx] != null) {
+        const vx = d[F.vx] - (mode === 'ego' ? fr.v_ego[0] : 0), vy = d[F.vy] - (mode === 'ego' ? fr.v_ego[1] : 0);
+        if (Math.hypot(vx, vy) > 0.8) { c.strokeStyle = col; c.lineWidth = 2; c.beginPath(); c.moveTo(X(x), Y(y)); c.lineTo(X(x + vx * 0.5), Y(y + vy * 0.5)); c.stroke(); c.fillStyle = col; c.beginPath(); c.arc(X(x + vx * 0.5), Y(y + vy * 0.5), 2.6, 0, 7); c.fill(); }
+      }
+      if (d[F.tid] > 0) { c.fillStyle = col; c.textAlign = 'center'; c.fillText(`#${d[F.tid]}`, X(x), Y(y + d[F.w] / 2) - 5); }
+    }
+    const e = at(k, 0, 0), me = boxPoly(e[0] + 1.3, e[1], 4.6, 1.9, 0).map(([a, b]) => [X(a), Y(b)]);
+    strokePoly(c, me, css('--car'), 1, null, css('--car'));
+  }
+  function text() {
+    if (!T) return;
+    const fr = T.frames[k], v = Math.hypot(...fr.v_ego);
+    const ok = fr.dets.filter(d => d[F.ok]).sort((a, b) => a[F.r] - b[F.r]).slice(0, 6);
+    const tr = d => d[F.trend] + (d[F.ttc] ? ` · TTC ${d[F.ttc].toFixed(1)} s` : '');
+    read.innerHTML = `<div class="rhead"><b>t = ${fr.t.toFixed(1)} s</b> · my speed ${v.toFixed(1)} m/s, from the poses</div>` +
+      (ok.length ? `<div class="scroll"><table class="mini"><thead><tr><th>Track</th><th class="n hs">Distance</th><th class="n">Speed on map</th><th class="n">dR/dt m/s</th><th>Trend</th></tr></thead><tbody>` +
+        ok.map(d => `<tr><td><span class="dot" style="background:${tcol(d[F.tid])}"></span>#${d[F.tid]}</td><td class="n hs">${d[F.r].toFixed(1)} m</td><td class="n">${d[F.speed].toFixed(1)} m/s</td><td class="n">${(d[F.rr] > 0 ? '+' : '') + d[F.rr].toFixed(1)}</td><td>${esc(tr(d))}</td></tr>`).join('') +
+        `</tbody></table></div>` : '<div class="unsure">No confirmed tracks yet: a track needs three detections.</div>');
+  }
+  const set = v => { k = Math.max(0, Math.min(T.frames.length - 1, v)); ti.value = k; to.value = `${T.frames[k].t.toFixed(1)} s`; draw(); text(); };
+  const stop = () => { clearInterval(timer); timer = null; play.textContent = 'Play'; play.setAttribute('aria-label', 'Play'); };
+  play.addEventListener('click', () => {
+    if (!T) return;
+    if (timer) { stop(); return; }
+    if (k >= T.frames.length - 1) set(0);
+    play.textContent = 'Pause'; play.setAttribute('aria-label', 'Pause');
+    timer = setInterval(() => { if (k >= T.frames.length - 1) { stop(); return; } set(k + 1); }, 160);
+  });
+  ti.addEventListener('input', () => { stop(); set(+ti.value); });
+  watch(cv, draw);
+  getJSON('data/track.json').then(d => { T = d; ti.max = d.frames.length - 1; set(15); }).catch(() => { read.textContent = 'Could not load the tracks.'; });
+}
+
+/* ---------- evaluation panels, camera strip ---------- */
+segButtons($('evchips'), [...SC, ['sim', 'Simulated']], '0655', v => { for (const k of ['pr', 'pos', 'rr']) $('ev-' + k).src = `img/eval-${v}-${k}.jpg`; });
+{
+  const st = $('camstrip');
+  const go = dir => { const f = st.firstElementChild; if (!f) return; st.scrollBy({left: dir * (f.getBoundingClientRect().width + 12), behavior: reduce ? 'auto' : 'smooth'}); };
+  $('camprev').addEventListener('click', () => go(-1)); $('camnext').addEventListener('click', () => go(1));
+  st.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') { go(-1); e.preventDefault(); } else if (e.key === 'ArrowRight') { go(1); e.preventDefault(); } });
+}
+
+/* ---------- formulas ---------- */
+document.addEventListener('DOMContentLoaded', () => {
+  if (!window.renderMathInElement) return;
+  for (const el of document.querySelectorAll('.tex')) renderMathInElement(el, {delimiters: [{left: '$$', right: '$$', display: true}], throwOnError: false});
+});
+}
+</script>
+</body>
+</html>
