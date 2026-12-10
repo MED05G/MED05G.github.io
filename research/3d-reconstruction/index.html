@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D reconstruction from a phone camera</title>
+<meta name="claude:search" content="An interactive, Distill-style article that explains how a handful of smartphone photos become a coloured 3D point cloud: camera calibration, SIFT features, the fundamental and essential matrix, RANSAC, mid-point triangulation, point-cloud registration and bundle adjustment. Readers drag, hover and press buttons in small live figures and rotate real reconstructed scenes in a 3D viewer. Also known as a structure-from-motion explainer or visual tutorial.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* VOICE: a calm research article you can play with, first person, plain words.
+   IDEA: a Distill journal page; every figure is a small working instrument.
+   PICTURE: the real reconstructed scene, rotatable, with the cameras that took it.
+   COLOUR and TYPE: white page, near-black ink; camera 1 blue, camera 2 orange, 3D point magenta. Newsreader text, Instrument Sans for figure labels.
+   LAYOUT: 680px reading column, wide figures to 1040px, margin notes in the right gutter on wide screens. */
+:root{color-scheme:light;--bg:#ffffff;--ink:#1b1b1d;--muted:#66666c;--rule:#e6e6e8;--panel:#f5f5f3;--c1:#2459d6;--c2:#e4610f;--pt:#c0186a;--ok:#1d7a46}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#141416;--ink:#ebe9e4;--muted:#9a99a0;--rule:#2b2b30;--panel:#1c1c20;--c1:#6d9bff;--c2:#ff8c47;--pt:#ff5ca8;--ok:#5fcf8f}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141416;--ink:#ebe9e4;--muted:#9a99a0;--rule:#2b2b30;--panel:#1c1c20;--c1:#6d9bff;--c2:#ff8c47;--pt:#ff5ca8;--ok:#5fcf8f}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.62 Newsreader,Georgia,serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+main>*{max-width:680px;margin-inline:auto;padding-inline:20px}
+main>.wide{max-width:1080px}
+h1,h2,h3{font-weight:500;text-wrap:balance;line-height:1.12}
+h2{font-size:32px;margin:72px auto 14px;padding-top:28px;border-top:1px solid var(--rule)}
+h3{font-size:22px;margin:36px auto 8px}
+p{margin:0 auto 18px}
+a{color:inherit;text-decoration-color:var(--muted);text-underline-offset:3px}
+.ui,figcaption,.note,button,.chip,table{font-family:"Instrument Sans",system-ui,sans-serif}
+figcaption{font-size:14px;line-height:1.5;color:var(--muted);margin-top:10px}
+figcaption b{color:var(--ink);font-weight:600}
+figure{margin:28px auto 34px}
+.c1{color:var(--c1)}.c2{color:var(--c2)}.cp{color:var(--pt)}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px}
+p code,li code{background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--panel);padding:16px 18px;border-radius:8px;overflow-x:auto;line-height:1.5;margin:10px 0 0}
+details{margin:0 auto 24px}
+summary{cursor:pointer;font:500 14px "Instrument Sans",sans-serif;color:var(--muted);padding:6px 0}
+summary:hover{color:var(--ink)}
+button,.chip{font-size:14px;font-weight:500;min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--muted)}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--c1);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--c1);height:28px}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;font:14px "Instrument Sans",sans-serif;margin-top:12px}
+.ctrl label{display:flex;gap:10px;align-items:center;flex:1 1 220px}
+.ctrl output{font-variant-numeric:tabular-nums;min-width:4.5em;font-weight:600}
+.read{font:14px/1.5 "Instrument Sans",sans-serif;background:var(--panel);border-radius:8px;padding:10px 14px;margin-top:10px;font-variant-numeric:tabular-nums}
+.hint{font-style:italic;color:var(--muted);font-size:16px}
+.fig{position:relative;background:var(--panel);border-radius:10px;overflow:hidden}
+.fig>canvas,.fig>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.note{font-size:13.5px;line-height:1.5;color:var(--muted);border-left:2px solid var(--rule);padding-left:12px;margin:0 0 18px}
+@media(min-width:1180px){.note{float:right;clear:right;width:230px;margin-right:-270px;margin-top:4px}}
+.tex{overflow-x:auto}
+.katex-display{margin:14px 0 20px;overflow-x:auto;overflow-y:hidden;padding:2px 0}
+table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:600;border-bottom:1px solid var(--ink);padding:8px 10px 6px}
+td{border-bottom:1px solid var(--rule);padding:8px 10px}
+td.n,th.n{text-align:right;white-space:nowrap}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){body{font-size:17px}h2{font-size:27px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--muted)}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+.top{padding-top:clamp(36px,7vw,84px)}
+.kicker{font:500 14px "Instrument Sans",sans-serif;color:var(--muted);margin-bottom:14px}
+h1{font-size:clamp(36px,6vw,54px);line-height:1.04;margin:0 0 16px;letter-spacing:-.01em}
+.sub{font-size:21px;line-height:1.45;color:var(--muted);margin:0 0 28px;max-width:640px}
+.viewer{height:clamp(360px,62vh,560px);touch-action:none;cursor:grab}
+.viewer:active{cursor:grabbing}
+.vbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{display:flex;align-items:center;gap:8px;padding:4px 10px 4px 4px}
+.chip img{width:30px;height:40px;object-fit:cover;border-radius:4px}
+.chip[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.vstat{position:absolute;left:14px;bottom:12px;font:13px "Instrument Sans",sans-serif;color:var(--muted);pointer-events:none}
+.vtools{position:absolute;right:10px;top:10px;display:flex;gap:6px}
+.vtools button{min-height:36px;min-width:36px;padding:4px 10px;background:color-mix(in srgb,var(--bg) 85%,transparent)}
+.byline{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px 24px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:16px 20px;margin-top:34px;font:14px/1.45 "Instrument Sans",sans-serif}
+.byline div span{display:block;color:var(--muted);font-size:12.5px;margin-bottom:2px}
+.toc{font:15px/1.9 "Instrument Sans",sans-serif;margin-top:28px}
+.toc ol{margin:6px 0 0;padding-left:22px}
+.toc a{text-decoration:none}.toc a:hover{text-decoration:underline}
+</style>
+<header class="top">
+  <div class="kicker">3D Computer Vision · ELTE Faculty of Informatics · Assignment write-up</div>
+  <h1>From a handful of phone photos to a 3D point cloud</h1>
+  <p class="sub">How I turned iPhone pictures into coloured 3D scenes, one idea at a time: calibration, features, epipolar geometry, RANSAC, triangulation, merging and bundle adjustment. Every step is explained in plain words, and most of them you can play with.</p>
+</header>
+<figure class="wide" id="hero">
+  <div class="fig viewer" id="viewer" tabindex="0" aria-label="3D point cloud viewer, drag to rotate">
+    <canvas id="vcanvas"></canvas>
+    <div class="vtools"><button id="vzin" aria-label="Zoom in">+</button><button id="vzout" aria-label="Zoom out">−</button><button id="vreset">Reset</button></div>
+    <div class="vstat" id="vstat">Loading point cloud…</div>
+  </div>
+  <div class="vbar" id="vbar"></div>
+  <figcaption><b>The result.</b> Real point clouds made by my code from my own photos. Drag to rotate. The <span class="c2">orange pyramids</span> are where my phone was when each photo was taken: the program worked those positions out itself.</figcaption>
+</figure>
+<div class="byline">
+  <div><span>Author</span>Mohamed El Fellahi</div>
+  <div><span>Course</span><a href="https://cv.inf.elte.hu/index.php/education/3d-computer-vision/">3D Computer Vision</a>, ELTE</div>
+  <div><span>Camera</span>iPhone, 1× lens, 1200 × 1600 working size</div>
+  <div><span>Published</span>December 2026</div>
+</div>
+<nav class="toc" aria-label="Contents">
+  <b>Contents</b>
+  <ol>
+    <li><a href="#idea">The idea: two photos are like two eyes</a></li>
+    <li><a href="#camera">How a camera turns 3D into 2D</a></li>
+    <li><a href="#calibration">Calibration: measuring my own camera</a></li>
+    <li><a href="#features">Features: finding the same spot in two photos</a></li>
+    <li><a href="#epipolar">Epipolar geometry and the fundamental matrix</a></li>
+    <li><a href="#ransac">RANSAC: ignoring the wrong matches</a></li>
+    <li><a href="#essential">From F to the camera motion</a></li>
+    <li><a href="#triangulation">Triangulation: where the rays meet</a></li>
+    <li><a href="#merging">Many photos: choosing pairs and merging them</a></li>
+    <li><a href="#ba">Bundle adjustment: fixing everything at once</a></li>
+    <li><a href="#results">Results, a failure, and what I learned</a></li>
+    <li><a href="#code">Code map: which function does what</a></li>
+  </ol>
+</nav>
+
+<style>
+.pipe{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:6px}
+.pipe a{display:block;text-decoration:none;background:var(--panel);border-radius:8px;padding:10px 10px 12px;font:13px/1.35 "Instrument Sans",sans-serif;border-top:3px solid var(--rule)}
+.pipe a:hover{border-top-color:var(--ink)}
+.pipe b{display:block;font-size:14px;margin-bottom:3px}
+.pipe span{color:var(--muted)}
+@media(max-width:760px){.pipe{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<h2 id="idea">The idea: two photos are like two eyes</h2>
+<p>Close one eye and the world gets flat. With both eyes open, your brain compares two slightly different pictures and works out how far away everything is. A thing that is close moves a lot between the two views; a thing that is far away barely moves.</p>
+<p>My program does the same with a phone. I walk around an object and take photos. For each pair of photos it finds spots that appear in both, works out where the phone was for each photo, and then finds where in space each spot must be. Repeat for many pairs, glue the pieces together, and polish. That is the whole project.</p>
+<p class="note">Colour key used in every figure: <span class="c1">blue</span> is camera 1 (the left photo), <span class="c2">orange</span> is camera 2 (the right photo), <span class="cp">magenta</span> is a 3D point.</p>
+<figure class="wide">
+  <div class="pipe">
+    <a href="#calibration"><b>Calibrate</b><span>measure the lens: K and distortion</span></a>
+    <a href="#features"><b>Features</b><span>SIFT finds and describes spots</span></a>
+    <a href="#epipolar"><b>F matrix</b><span>8-point algorithm</span></a>
+    <a href="#ransac"><b>RANSAC</b><span>throw away bad matches</span></a>
+    <a href="#essential"><b>Pose</b><span>E = KᵀFK, pick 1 of 4</span></a>
+    <a href="#triangulation"><b>Triangulate</b><span>mid-point of two rays</span></a>
+    <a href="#merging"><b>Merge + BA</b><span>glue pairs, polish all</span></a>
+  </div>
+  <figcaption><b>The pipeline.</b> Two scripts: <code>calibrate.py</code> runs once on chessboard photos; <code>reconstruct.py</code> runs once per scene. Click a step to jump to it.</figcaption>
+</figure>
+
+<h2 id="camera">How a camera turns 3D into 2D</h2>
+<p>Before we can undo what a camera does, we need a model of it. The simplest good model is the <b>pinhole camera</b>: light from a point in the world goes in a straight line through one tiny hole and hits the sensor behind it. The picture comes out upside down and smaller, and the smaller it gets the farther away the object is.</p>
+<p class="hint">Drag the magenta point. Change the focal length.</p>
+<style>#pin{height:300px;cursor:crosshair;touch-action:none}</style>
+<figure>
+  <div class="fig" id="pin"><svg id="pinsvg" viewBox="0 0 760 300" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Side view of a pinhole camera"></svg></div>
+  <div class="ctrl"><label>Focal length f <input type="range" id="pinf" min="30" max="160" value="90"><output id="pinfo">90</output></label></div>
+  <div class="read" id="pinread"></div>
+  <figcaption><b>Side view of a pinhole camera.</b> The point's height on the sensor is f·Y/Z: twice as far away means half as big. The dashed plane in front of the hole is the "virtual" image plane that books usually draw, because there the picture is not upside down.</figcaption>
+</figure>
+<p>In 3D, with the camera placed anywhere and looking in any direction, the same idea becomes one matrix equation. A world point <b>X</b> is first moved into the camera's own coordinates with a rotation <i>R</i> and translation <i>t</i>, then projected with the <b>camera matrix K</b>:</p>
+<div class="tex">$$\tilde{\mathbf x} \;=\; K\,(R\,\mathbf X + \mathbf t), \qquad K=\begin{bmatrix} f_x & 0 & u_0\\ 0 & f_y & v_0\\ 0&0&1\end{bmatrix}$$</div>
+<p>The tilde means "homogeneous": the result is a 3-vector and you divide by its last number to get the pixel (u, v). K holds what is special about my phone: the focal length in pixels (<i>f<sub>x</sub></i>, <i>f<sub>y</sub></i>) and the image centre (<i>u</i><sub>0</sub>, <i>v</i><sub>0</sub>). R and t describe where the phone is. Everything later in this article is about finding K, R, t and X from pictures alone.</p>
+<p class="note">In my code: <code>project(K, R, t, X)</code> is exactly this equation. Camera centre is C = −Rᵀt, because that is the point that lands at 0 in camera coordinates.</p>
+
+<h2 id="calibration">Calibration: measuring my own camera</h2>
+<p>To use the model I need the numbers inside K. I get them by photographing something whose shape I know perfectly: a printed chessboard. I know every corner is on a flat sheet, one square apart. The program finds the corners in each photo and asks: which K, and which phone position per photo, would make the model put the corners exactly where they were seen?</p>
+<style>.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}.two img{width:100%;border-radius:8px;display:block}@media(max-width:600px){.two{grid-template-columns:minmax(0,1fr)}}</style>
+<figure class="wide">
+  <div class="two">
+    <img src="img/calib_corners.jpg" alt="Chessboard photo with detected corners drawn in colour" loading="lazy">
+    <div>
+      <div class="read" style="margin-top:0">
+        <b>My result</b> (19 photos, error 0.44 px)<br><br>
+        f<sub>x</sub> = 1236.0 px, f<sub>y</sub> = 1234.4 px<br>
+        u<sub>0</sub> = 594, v<sub>0</sub> = 813<br>
+        distortion k<sub>1</sub> = 0.0301, others fixed at 0
+      </div>
+      <p class="ui" style="font-size:14px;color:var(--muted);margin-top:12px">f<sub>x</sub> ≈ f<sub>y</sub> means the pixels are square, as expected for a phone sensor. The centre (594, 813) is close to the middle of the 1200 × 1600 image.</p>
+    </div>
+  </div>
+  <figcaption><b>Left:</b> one of my 19 chessboard photos with the corners OpenCV found (<code>findChessboardCorners</code> + <code>cornerSubPix</code>). <b>Right:</b> what <code>calibrateCamera</code> returned. The error says the model puts the corners on average less than half a pixel away from where they really are.</figcaption>
+</figure>
+<p>Behind <code>calibrateCamera</code> is Zhang's method from the lecture. A flat board and its image are related by a homography H = K[r₁ r₂ t]. Because r₁ and r₂ are perpendicular unit vectors, every board photo gives two equations on K, so three or more photos pin it down. A non-linear least-squares step then refines everything together.</p>
+
+<h3>Lens distortion</h3>
+<p>Real lenses are not perfect pinholes: straight lines near the edges bend a little. The usual model scales each point by a factor that grows with the distance <i>r</i> from the centre:</p>
+<div class="tex">$$\mathbf x_{\text{distorted}} = \mathbf x\,(1 + k_1 r^2 + k_2 r^4 + k_3 r^6)$$</div>
+<p class="hint">Move the slider to see what k₁ does to a straight grid on my 1200 × 1600 image.</p>
+<style>#dist{height:420px}</style>
+<figure>
+  <div class="fig" id="dist"><canvas id="distc"></canvas></div>
+  <div class="ctrl">
+    <label>k₁ <input type="range" id="k1" min="-0.3" max="0.3" step="0.005" value="0.03"><output id="k1o">0.030</output></label>
+    <button id="k1mine">My phone</button><button id="k1barrel">Strong barrel</button>
+  </div>
+  <div class="read" id="distread"></div>
+  <figcaption><b>Radial distortion on a grid.</b> Negative k₁ squeezes the corners in (barrel), positive pushes them out (pincushion). My phone's lens is already corrected well by Apple, so the real effect is small: about 19 px at the far corners.</figcaption>
+</figure>
+<p class="note">Why only k₁? With all five coefficients the error dropped to 0.24 px, but the model bent the image corners by about 230 px. My chessboard never reached the corners of the image, so the extra terms were fitting noise there. One coefficient is honest about what the data can support.</p>
+<p>After calibration, every scene photo is resized to the calibration size and <b>undistorted</b> with <code>cv2.undistort</code>. From then on the simple pinhole equation is true, which every later step assumes.</p>
+<details><summary>Show the code: the core of calibrate.py (shortened)</summary><pre><code data-src="code-calib"></code></pre></details>
+
+<h2 id="features">Features: finding the same spot in two photos</h2>
+<p>To compare two photos, I need points that I can recognise again from a different angle: the corner of a letter, a knot in the wood, a speck on a book cover. Plain pixels do not work, because the brightness, size and angle change between photos. I use <b>SIFT</b> (Scale-Invariant Feature Transform).</p>
+<figure class="wide">
+  <div class="two">
+    <img src="img/keypoints.jpg" alt="Book stack photo covered with SIFT keypoint circles" loading="lazy">
+    <img src="img/keypoints_zoom.jpg" alt="Close-up of keypoint circles on book spines" loading="lazy">
+  </div>
+  <figcaption><b>SIFT keypoints on my book stack photo</b> (about 6,600 of them). Each circle is one keypoint: its <b>size</b> is the scale at which SIFT found it (big circles are big blobs, found in a blurred version of the image) and the <b>line</b> from the centre is its main gradient direction.</figcaption>
+</figure>
+<p>SIFT works in four steps. It blurs the image more and more and subtracts neighbouring blur levels (a "difference of Gaussians"), so that blobs of every size light up. A keypoint is a spot that is brighter or darker than all its neighbours in position <i>and</i> in scale. It then measures the main direction of the gradients around the spot, so it can turn the patch to a standard direction. Finally it describes the patch with 128 numbers: a 4 × 4 grid of cells, each with an 8-bin histogram of gradient directions.</p>
+<p class="note">The lab used simple block matching on rectified stereo images. My photos are hand-held with big viewpoint changes, so I need a detector that does not care about scale or rotation.</p>
+<p>Matching is then a nearest-neighbour search on those 128 numbers. Two checks keep only matches I can trust:</p>
+<ul>
+  <li><b>Ratio test (0.8).</b> Accept a match only if the best candidate is clearly closer than the second best. On a repeated pattern, like the pages of a book, two candidates look equally good, and the match is thrown away.</li>
+  <li><b>Mutual check.</b> Match photo 1 → 2 and 2 → 1 and keep a pair only if both directions agree.</li>
+</ul>
+<figure class="wide">
+  <img src="img/matches.jpg" alt="Two book stack photos side by side with match lines" style="width:100%;border-radius:8px;display:block" loading="lazy">
+  <figcaption><b>Matches between photo 0 and photo 2.</b> 2,766 matches survive the two checks. <b>Green</b> lines are the ones RANSAC later accepts (2,453), <b>red</b> ones it rejects. A sample of 400 is drawn.</figcaption>
+</figure>
+<details><summary>Show the code: detect_features and match_descriptors</summary><pre><code data-src="code-feat"></code></pre></details>
+
+<h2 id="epipolar">Epipolar geometry and the fundamental matrix</h2>
+<p>Here is the key fact of two-view geometry. Take a pixel in the left photo. The 3D point it came from lies somewhere along the ray from camera 1 through that pixel, and we do not know how far. Seen from camera 2, that whole ray is a <b>line</b>. So the matching pixel in the right photo must lie on that line: the <b>epipolar line</b>.</p>
+<p class="hint">Move over either photo. The line in the other photo is computed from the F my code estimated for this real pair.</p>
+<style>.epi{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.epi div{position:relative;touch-action:none;cursor:crosshair}.epi img{width:100%;display:block;border-radius:6px}.epi canvas{position:absolute;inset:0;width:100%;height:100%}</style>
+<figure class="wide">
+  <div class="epi"><div id="epiL"><img src="img/epi_left.jpg" alt="Left photo of the book stack"><canvas></canvas></div><div id="epiR"><img src="img/epi_right.jpg" alt="Right photo of the book stack"><canvas></canvas></div></div>
+  <div class="read" id="epiread">Move over a photo.</div>
+  <figcaption><b>Epipolar lines on my book stack, photos 0 and 2.</b> Small dots are 60 real matches. Hover near one in a photo: its partner in the other photo sits on the line, usually within a pixel. All the lines pass through one point outside the picture, the <b>epipole</b>: where the other camera would appear.</figcaption>
+</figure>
+<p>All of this is captured by a single 3 × 3 matrix, the <b>fundamental matrix F</b>. For every correct match x₁ ↔ x₂ (in homogeneous pixels):</p>
+<div class="tex">$$\mathbf x_2^{\top} F\, \mathbf x_1 = 0$$</div>
+<p><i>F</i>x₁ is the line in photo 2, and the equation says x₂ lies on it. The nice part: if you multiply this out, it is <b>linear</b> in the nine numbers of F. Each match gives one row of a matrix A:</p>
+<div class="tex">$$\begin{bmatrix} x_2x_1 & x_2y_1 & x_2 & y_2x_1 & y_2y_1 & y_2 & x_1 & y_1 & 1\end{bmatrix}\mathbf f = 0$$</div>
+<p>F only matters up to scale, so eight matches are enough. This is the <b>normalised 8-point algorithm</b>, and my <code>eight_point</code> function does exactly these five steps:</p>
+<ol>
+  <li><b>Normalise</b> the points of each photo: move their centre to 0 and scale them so the average distance is √2. Raw pixels around 1000 make the columns of A differ by a factor of a million, and the solution becomes unstable.</li>
+  <li><b>Build A</b>, one row per match.</li>
+  <li><b>Solve A f = 0</b> with SVD: f is the last row of Vᵀ, the direction A shrinks the most.</li>
+  <li><b>Force rank 2.</b> A real F is singular (all epipolar lines meet in the epipole), so I set its smallest singular value to 0.</li>
+  <li><b>Undo the normalisation:</b> F = T₂ᵀ F T₁.</li>
+</ol>
+<details><summary>Show the code: normalize_points, eight_point, epipolar_distance</summary><pre><code data-src="code-eight"></code></pre></details>
+
+<h2 id="ransac">RANSAC: ignoring the wrong matches</h2>
+<p>About one match in ten is wrong. A least-squares fit listens to everyone, so a few wrong matches can drag F far away. <b>RANSAC</b> (RANdom SAmple Consensus) is a simple and very robust trick: guess a model from the smallest possible random sample, count how many matches agree with it, repeat, and keep the guess with the most supporters.</p>
+<p class="hint">The same idea on a simpler problem: fitting a line takes 2 points instead of 8. Press the buttons.</p>
+<style>#rs{height:340px}</style>
+<figure>
+  <div class="fig" id="rs"><canvas id="rsc"></canvas></div>
+  <div class="ctrl"><button id="rs1">One guess</button><button id="rs20">20 guesses</button><button id="rsnew">New points</button></div>
+  <div class="read" id="rsread"></div>
+  <figcaption><b>RANSAC fitting a line.</b> Each guess draws a line through 2 random points (ringed) and counts the points inside the band. The best guess so far is the <b>thick</b> line and its supporters are coloured. Outliers never get a vote big enough to win.</figcaption>
+</figure>
+<p>For F, a "supporter" is a match whose <b>symmetric epipolar distance</b> is below 1.5 px: the distance of x₂ from the line F x₁, averaged with the distance of x₁ from the line Fᵀx₂. When the loop ends, F is fitted again on <i>all</i> supporters, not just 8, which gives a much more precise answer.</p>
+<h3>How many guesses?</h3>
+<p>If a fraction <i>w</i> of matches is correct, one random sample of 8 is all-correct with probability <i>w</i>⁸. To be 99.9 % sure that at least one sample was clean:</p>
+<div class="tex">$$N = \frac{\log(0.001)}{\log(1-w^8)}$$</div>
+<p>My code updates <i>N</i> every time it finds a better model, so the loop stops early when the data is clean.</p>
+<figure>
+  <div class="ctrl"><label>Correct matches w <input type="range" id="wr" min="0.2" max="0.95" step="0.01" value="0.89"><output id="wro">89%</output></label></div>
+  <div class="read" id="wread"></div>
+</figure>
+<p class="note">The log(1 − w⁸) is computed with <code>np.log1p(−w8)</code>. When w⁸ is tiny, 1 − w⁸ rounds to exactly 1 and the log is 0, which crashed one of my scenes with a division by zero. log1p keeps the precision.</p>
+<details><summary>Show the code: ransac_fundamental</summary><pre><code data-src="code-ransac"></code></pre></details>
+
+<h2 id="essential">From F to the camera motion</h2>
+<p>F works in pixels. Because I calibrated, I can remove K from both sides and get the <b>essential matrix</b>, which describes only how the camera moved:</p>
+<div class="tex">$$E = K^{\top} F K = [\mathbf t]_{\times} R$$</div>
+<p>A true E has two equal singular values and a zero one, so I take the SVD and replace them with (s, s, 0). Then the SVD splits E into the motion. There are two possible rotations and two signs for t, so <b>four candidate poses</b>:</p>
+<div class="tex">$$R = U W V^{\top} \text{ or } U W^{\top} V^{\top},\qquad \mathbf t = \pm \mathbf u_3,\qquad W=\begin{bmatrix}0&-1&0\\1&0&0\\0&0&1\end{bmatrix}$$</div>
+<p>All four fit the matches equally well mathematically. Only one is physically possible: the one where the points are <b>in front of both cameras</b> (the cheirality test). So I triangulate the matches with each candidate and keep the pose where the most points have positive depth in both cameras.</p>
+<style>#poses{height:240px}</style>
+<figure class="wide">
+  <div class="fig" id="poses" style="background:none"><svg id="posesvg" viewBox="0 0 1000 240" preserveAspectRatio="xMidYMid meet" role="img" aria-label="The four candidate poses from the essential matrix"></svg></div>
+  <div class="scroll" style="margin-top:10px"><table>
+    <thead><tr><th>Candidate</th><th class="n">In front of both</th><th class="n">Only camera 1</th><th class="n">Only camera 2</th><th class="n">Behind both</th></tr></thead>
+    <tbody>
+      <tr><td>Pose 1</td><td class="n">0</td><td class="n">2,097</td><td class="n">356</td><td class="n">0</td></tr>
+      <tr><td>Pose 2</td><td class="n">0</td><td class="n">356</td><td class="n">2,097</td><td class="n">0</td></tr>
+      <tr><td><b>Pose 3, chosen</b></td><td class="n"><b>2,453</b></td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr>
+      <tr><td>Pose 4</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">2,453</td></tr>
+    </tbody></table></div>
+  <figcaption><b>The four solutions, seen from above</b> (schematic), and how many of my 2,453 book-stack matches each one puts in front of the cameras. Dashed rays go backwards through a camera: the point would be behind it. The decision is never close.</figcaption>
+</figure>
+<p class="note">t always comes out with length 1. From two photos alone you cannot tell a small object close up from a big one far away, so the reconstruction is correct only up to scale.</p>
+<details><summary>Show the code: essential_from_fundamental, decompose_essential</summary><pre><code data-src="code-ess"></code></pre></details>
+
+<h2 id="triangulation">Triangulation: where the rays meet</h2>
+<p>Now I know where both cameras are, so each match gives two rays in space, one from each camera centre through its pixel. With perfect data they meet at the 3D point. With real pixels they miss each other by a tiny amount, because every pixel position has some noise.</p>
+<p>The <b>mid-point method</b> takes the shortest segment between the two rays and returns its middle. Write ray 1 as α·d₁ (it starts at camera 1, the origin) and ray 2 as C₂ + β·d₂, where d = K⁻¹x̃ and C₂ = −Rᵀt. The shortest segment is perpendicular to both rays, so it points along w = d₁ × d₂. Walking from one ray to the other along w gives three equations in three unknowns:</p>
+<div class="tex">$$\alpha\,\mathbf d_1 - \beta\,\mathbf d_2 + \gamma\,\mathbf w = \mathbf C_2,\qquad \mathbf X = \tfrac12\big(\alpha\,\mathbf d_1 + \mathbf C_2 + \beta\,\mathbf d_2\big)$$</div>
+<style>.mid{display:block;width:100%;height:auto;max-height:260px}</style>
+<figure>
+  <svg class="mid" viewBox="0 0 680 250" role="img" aria-label="Two rays that almost meet, with the shortest segment and its midpoint">
+    <g font-family="Instrument Sans, sans-serif" font-size="14">
+      <path d="M60 210 L560 52" stroke="var(--c1)" stroke-width="2.2" fill="none"/>
+      <path d="M620 215 L150 64" stroke="var(--c2)" stroke-width="2.2" fill="none"/>
+      <circle cx="60" cy="210" r="7" fill="var(--c1)"/><text x="40" y="238" fill="var(--c1)">camera 1 (origin)</text>
+      <circle cx="620" cy="215" r="7" fill="var(--c2)"/><text x="540" y="243" fill="var(--c2)">camera 2, C₂</text>
+      <line x1="355" y1="117" x2="351" y2="143" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 3"/>
+      <circle cx="355" cy="117" r="4" fill="var(--c1)"/><circle cx="351" cy="143" r="4" fill="var(--c2)"/>
+      <circle cx="353" cy="130" r="6.5" fill="var(--pt)"/>
+      <text x="368" y="135" fill="var(--pt)" font-weight="600">X, the midpoint</text>
+      <text x="250" y="110" fill="var(--c1)">α·d₁</text><text x="470" y="150" fill="var(--c2)">C₂ + β·d₂</text>
+      <text x="300" y="183" fill="var(--muted)">gap along w = d₁ × d₂ (exaggerated)</text>
+    </g>
+  </svg>
+  <figcaption><b>The mid-point method.</b> In a real test with 1 px of noise and a point 2 m away, the rays missed each other by 1.6 mm and the midpoint landed 6.6 mm from the true point.</figcaption>
+</figure>
+<p>A bonus: because d₁ and d₂ have a last coordinate of 1, <b>α and β are exactly the depths</b> of the point in camera 1 and camera 2. That is how the four-pose test above works: count points with α &gt; 0 and β &gt; 0. Rays that are parallel (w ≈ 0) cannot be solved and get α = β = −1, so they are rejected automatically.</p>
+<h3>Why the photos must not be too close together</h3>
+<p>Each pixel is only known to about a pixel, so each ray is really a thin cone. Where two cones overlap is where the point could be. When the cameras are close together the cones meet at a shallow angle, and the overlap stretches far in depth.</p>
+<p class="hint">Change the distance between the cameras and the pixel noise.</p>
+<style>#tri{height:380px}</style>
+<figure>
+  <div class="fig" id="tri"><canvas id="tric"></canvas></div>
+  <div class="ctrl">
+    <label>Distance between cameras <input type="range" id="tb" min="0.03" max="1.2" step="0.01" value="0.5"><output id="tbo">50 cm</output></label>
+    <label>Pixel noise <input type="range" id="tn" min="0.5" max="4" step="0.1" value="1"><output id="tno">1.0 px</output></label>
+  </div>
+  <div class="read" id="triread"></div>
+  <figcaption><b>Depth uncertainty for a point 2 m away</b>, seen from above, with my real focal length (1236 px). <b>Left:</b> the whole set-up. <b>Right:</b> a zoom on the point. Each camera's ray is really a thin wedge, ± the pixel noise; the magenta area is where both wedges overlap, so where the point can be. Halve the distance between the cameras and the area gets about twice as long.</figcaption>
+</figure>
+<p>That is why my code keeps a point only if the angle between its two rays is above 1°, and why it measures every pair by the <b>median</b> of that angle. More on that next.</p>
+<details><summary>Show the code: triangulate_midpoint</summary><pre><code data-src="code-tri"></code></pre></details>
+
+<h2 id="merging">Many photos: choosing pairs and merging them</h2>
+<p><code>two_view</code> runs everything so far on one pair of photos and returns the relative pose plus the 3D points that pass three filters: in front of both cameras, ray angle above 1°, and reprojection error below 4 px in both photos. A scene has 11 to 43 photos, so I need to chain many pairs.</p>
+<h3>Choosing pairs: keyframes</h3>
+<p>Neighbouring photos are often almost identical, and from the triangulation figure we know that gives bad depth. So from each photo, <code>reconstruct_pairs</code> tries the next ones (up to 6 ahead) and takes the <b>first</b> whose median ray angle reaches <b>4°</b>. It takes the first, not the widest, because photos far apart share fewer matches. Each pair starts where the last one ended, so consecutive pairs always share a photo.</p>
+<style>#kf{width:100%;height:auto;display:block}</style>
+<figure class="wide">
+  <svg id="kf" viewBox="0 0 1000 150" role="img" aria-label="Which of the 17 book stack photos were used"></svg>
+  <figcaption><b>The chain my code chose for the book stack</b>, 17 photos. Filled dots were used, hollow ones skipped as too close to the previous photo. Numbers are the median ray angle of each pair. The last pair (0.8°) is a fallback: none of the next photos reached 4°, so the widest one was taken.</figcaption>
+</figure>
+<h3>Merging: every pair has its own ruler</h3>
+<p>Each pair is reconstructed in its own coordinate system, with its first camera at the origin and |t| = 1. So pair (2, 3) and pair (0, 2) disagree in position, rotation <i>and</i> scale. To glue a new pair onto the cloud I use the photo they share: if keypoint #500 of photo 2 already has a 3D point in the cloud, and the new pair also triangulated keypoint #500, those two 3D points are the same point. That gives me pairs of points P (new pair) and Q (cloud), and I look for the <b>similarity transform</b> that maps one onto the other:</p>
+<div class="tex">$$\mathbf q \approx s\,R\,\mathbf p + \mathbf t$$</div>
+<p>This is the point-registration method from the lab: centre both sets, take the SVD of H = Σ p qᵀ, then R = V Uᵀ (fixing a mirror if det = −1), s = Σ(Rp)·q / Σ(Rp)·(Rp), and t = q̄ − sRp̄. A few shared points can be wrong, so I run it inside a <b>second RANSAC</b> with 3-point samples. A point counts as an inlier if it lands within 5 % of its depth.</p>
+<p class="hint">The same idea in 2D. Some correspondences are wrong (dotted). Try both buttons.</p>
+<style>#reg{height:360px}</style>
+<figure>
+  <div class="fig" id="reg"><canvas id="regc"></canvas></div>
+  <div class="ctrl"><button id="regall">Align using all points</button><button id="regran">Align with RANSAC</button><button id="regreset">Reset</button></div>
+  <div class="read" id="regread"></div>
+  <figcaption><b>Similarity registration.</b> <span class="c2">Orange</span>: a new pair's points in its own scale. <span class="c1">Blue</span>: the same points in the global cloud. Plain least squares lets the wrong matches pull the fit; RANSAC finds the transform the good matches agree on.</figcaption>
+</figure>
+<div class="scroll"><table>
+  <thead><tr><th>Book stack merge</th><th class="n">Shared points</th><th class="n">RANSAC inliers</th><th class="n">Scale s</th></tr></thead>
+  <tbody><tr><td>2 → 3</td><td class="n">1,429</td><td class="n">1,426</td><td class="n">0.922</td></tr><tr><td>5 → 6</td><td class="n">1,641</td><td class="n">1,624</td><td class="n">0.654</td></tr><tr><td>11 → 12</td><td class="n">1,748</td><td class="n">1,713</td><td class="n">0.497</td></tr><tr><td>15 → 16</td><td class="n">102</td><td class="n">99</td><td class="n">0.209</td></tr></tbody>
+</table></div>
+<p style="margin-top:14px">Every merge finds a different scale, which confirms that each pair really had its own unit. The matched points also become <b>tracks</b>: one 3D point seen in many photos. Those tracks are what the last step needs.</p>
+<details><summary>Show the code: register_points, ransac_register</summary><pre><code data-src="code-reg"></code></pre></details>
+
+<h2 id="ba">Bundle adjustment: fixing everything at once</h2>
+<p>Chaining pairs adds up small errors, like walking with a slightly wrong compass. After merging, the book stack points land on average 9.55 px from where they were seen. <b>Bundle adjustment</b> moves all cameras and all points at the same time to make every projection hit its detected pixel:</p>
+<div class="tex">$$\min_{R_c,\,\mathbf t_c,\,\mathbf X_p}\;\sum_{\text{observations}} \rho\Big(\big\|\,\pi\big(K(R_c\mathbf X_p+\mathbf t_c)\big)-\mathbf x_{cp}\big\|^2\Big)$$</div>
+<p>I solve it with SciPy's <code>least_squares</code>. Each camera is 6 numbers (a Rodrigues rotation vector and a translation) and each point 3. Camera 0 stays fixed, otherwise the whole scene could slide around freely. Each error depends on only one camera and one point, so I tell the solver that the Jacobian is <b>sparse</b>, which makes 10,000+ points fast. The <b>Huber loss</b> ρ stops a few bad points from dominating.</p>
+<style>.cmp{position:relative;border-radius:8px;overflow:hidden;--x:50%}.cmp img{display:block;width:100%}.cmp img+img{position:absolute;inset:0;clip-path:inset(0 0 0 var(--x))}.cmp::after{content:"";position:absolute;top:0;bottom:0;left:var(--x);width:2px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.3)}.cmpl{display:flex;justify-content:space-between;font:13px "Instrument Sans",sans-serif;color:var(--muted);margin-top:4px}</style>
+<figure>
+  <div class="cmp" id="cmp"><img src="img/ba_before.jpg" alt="Reprojection before bundle adjustment"><img src="img/ba_after.jpg" alt="Reprojection after bundle adjustment"></div>
+  <input type="range" id="cmpr" min="0" max="100" value="50" aria-label="Compare before and after">
+  <div class="cmpl"><span>before bundle adjustment</span><span>after</span></div>
+  <figcaption><b>Detected keypoint (green circle) vs. projected 3D point (red dot)</b>, close-up of the last book-stack photo. Before, many red dots sit off-centre; after, they land inside their circles.</figcaption>
+</figure>
+<h3>Loose first, strict later</h3>
+<p>If I threw away every point with a large error at the start, I would lose good points that are only wrong because the cameras are not refined yet. So bundle adjustment runs four times, dropping bad points with a stricter limit each round.</p>
+<style>.bars{font:14px "Instrument Sans",sans-serif}.bars div{display:grid;grid-template-columns:11em minmax(0,1fr) 4.5em;gap:10px;align-items:center;margin:6px 0}.bars i{display:block;height:16px;border-radius:3px;background:var(--c1)}.bars span:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}</style>
+<figure>
+  <div class="bars" id="bars"></div>
+  <figcaption><b>Mean reprojection error on the book stack</b>, after each round. The final number is after one more clean-up that drops points above 2 px.</figcaption>
+</figure>
+<details><summary>Show the code: bundle_adjust (residuals and sparsity)</summary><pre><code data-src="code-ba"></code></pre></details>
+
+<h2 id="results">Results, a failure, and what I learned</h2>
+<p>Last, each point gets the average colour of its pixels in every photo that saw it, isolated points are removed (a point whose 10 nearest neighbours are unusually far away is almost always a bad triangulation), and the cloud is saved as a PLY file. All scenes are in the viewer at the top.</p>
+<div class="scroll"><table class="stack">
+  <thead><tr><th>Scene</th><th class="n">Photos used</th><th class="n">3D points</th><th class="n">Error before BA</th><th class="n">Error after BA</th></tr></thead>
+  <tbody id="restab"></tbody>
+</table></div>
+<p style="margin-top:16px">"Photos used" is lower than the number taken because keyframe selection skips photos that are too close together. Every scene ends at about half a pixel of error, which is close to how precisely SIFT can locate a keypoint at all.</p>
+<h3>The failure: a banana</h3>
+<style>.fail{display:grid;grid-template-columns:200px minmax(0,1fr);gap:20px;align-items:start}.fail img{width:100%;border-radius:8px}@media(max-width:600px){.fail{grid-template-columns:minmax(0,1fr)}}</style>
+<div class="fail" style="max-width:680px;margin:0 auto 24px;padding-inline:20px">
+  <img src="img/banana.jpg" alt="Banana photo with very few keypoints" loading="lazy">
+  <p style="margin:0">I also tried a banana on a plain table, on purpose. The skin is smooth and shiny, so SIFT finds almost nothing stable on it: only 62 matches between the first two photos, and the merging chain broke after 2 cameras with 25 points. Reflections move when the camera moves, so they look like features but lie about the geometry. Texture-less and shiny objects are the classic weakness of feature-based reconstruction.</p>
+</div>
+<h3>What I learned</h3>
+<ul>
+  <li>The geometry is only as good as the calibration: every later step assumes the pinhole model is exactly right.</li>
+  <li>Robust methods matter more than clever ones. Two RANSACs, a Huber loss and simple thresholds did more for quality than any single formula.</li>
+  <li>How the photos are taken matters as much as the code: enough texture, enough overlap, and enough sideways movement between photos.</li>
+  <li>Scale is genuinely unknowable from images alone; it has to be estimated again for every pair.</li>
+</ul>
+
+<h2 id="code">Code map: which function does what</h2>
+<p>Run it with two commands:</p>
+<pre><code>python3 calibrate.py Chess                        # → camera.npz
+python3 reconstruct.py camera.npz Case-5 out_case5  # → point_cloud.ply + images</code></pre>
+<div class="scroll" style="margin-top:20px"><table class="stack">
+  <thead><tr><th>Step</th><th>Function in reconstruct.py</th><th>Section</th></tr></thead>
+  <tbody>
+    <tr><td>Load, resize, undistort</td><td><code>load_images</code></td><td><a href="#calibration">Calibration</a></td></tr>
+    <tr><td>SIFT keypoints</td><td><code>detect_features</code></td><td><a href="#features">Features</a></td></tr>
+    <tr><td>Ratio test + mutual check</td><td><code>match_descriptors</code></td><td><a href="#features">Features</a></td></tr>
+    <tr><td>Normalised 8-point</td><td><code>normalize_points</code>, <code>eight_point</code></td><td><a href="#epipolar">Epipolar</a></td></tr>
+    <tr><td>RANSAC for F</td><td><code>ransac_fundamental</code>, <code>epipolar_distance</code></td><td><a href="#ransac">RANSAC</a></td></tr>
+    <tr><td>E and the 4 poses</td><td><code>essential_from_fundamental</code>, <code>decompose_essential</code></td><td><a href="#essential">Pose</a></td></tr>
+    <tr><td>Mid-point triangulation</td><td><code>triangulate_midpoint</code></td><td><a href="#triangulation">Triangulation</a></td></tr>
+    <tr><td>One pair, start to end</td><td><code>two_view</code></td><td><a href="#merging">Merging</a></td></tr>
+    <tr><td>Keyframes (≥ 4°)</td><td><code>reconstruct_pairs</code></td><td><a href="#merging">Merging</a></td></tr>
+    <tr><td>Similarity + RANSAC</td><td><code>register_points</code>, <code>ransac_register</code>, <code>merge_pairs</code></td><td><a href="#merging">Merging</a></td></tr>
+    <tr><td>Bundle adjustment</td><td><code>run_bundle_adjustment</code>, <code>bundle_adjust</code></td><td><a href="#ba">Bundle adjustment</a></td></tr>
+    <tr><td>Colours, clean-up, output</td><td><code>point_colors</code>, <code>remove_outliers</code>, <code>write_ply</code></td><td><a href="#results">Results</a></td></tr>
+  </tbody>
+</table></div>
+<p style="margin-top:40px;font-size:15px;color:var(--muted)" class="ui">Written for the 3D Computer Vision course at ELTE. Libraries: OpenCV (SIFT, matching, chessboard calibration, undistortion), NumPy, SciPy. Everything else in the pipeline is my own implementation of the lecture methods. No COLMAP.</p>
+<div style="height:80px"></div>
+</main>
+
+<script type="text/plain" id="code-calib">obj = make_board_points()                       # flat chessboard, Z = 0
+for each photo:
+    found, corners = find_corners(gray)           # findChessboardCorners + cornerSubPix
+    obj_points.append(obj); img_points.append(corners)
+
+flags = cv2.CALIB_FIX_K2 | cv2.CALIB_FIX_K3 | cv2.CALIB_ZERO_TANGENT_DIST
+rms, K, dist, rvecs, tvecs = cv2.calibrateCamera(
+    obj_points, img_points, size, None, None, flags=flags)
+np.savez("camera.npz", K=K, dist=dist, image_size=size, rms=rms)</script>
+<script type="text/plain" id="code-feat">def detect_features(images, out):
+    sift = cv2.SIFT_create(nfeatures=FEATURES)
+    feats = []
+    for i, img in enumerate(images):
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        kps, desc = sift.detectAndCompute(gray, None)
+        pts = np.float64([k.pt for k in kps])
+        feats.append((pts, desc))
+    return feats
+
+
+def match_descriptors(desc1, desc2):
+    matcher = cv2.BFMatcher(cv2.NORM_L2)
+
+    def ratio_test(a, b):
+        good = {}
+        for m in matcher.knnMatch(a, b, k=2):
+            if len(m) == 2 and m[0].distance < RATIO * m[1].distance:
+                good[m[0].queryIdx] = m[0].trainIdx
+        return good
+
+    forward = ratio_test(desc1, desc2)
+    backward = ratio_test(desc2, desc1)
+    # keep only mutual matches
+    pairs = [(a, b) for a, b in forward.items() if backward.get(b) == a]
+    return np.array(pairs, dtype=int).reshape(-1, 2)</script>
+<script type="text/plain" id="code-eight">def normalize_points(pts):
+    center = pts.mean(axis=0)
+    mean_dist = np.mean(np.linalg.norm(pts - center, axis=1))
+    scale = np.sqrt(2) / mean_dist
+    T = np.array([[scale, 0, -scale * center[0]],
+                  [0, scale, -scale * center[1]],
+                  [0, 0, 1]])
+    return to_homog(pts) @ T.T, T
+
+
+def eight_point(p1, p2):
+    x1, T1 = normalize_points(p1)
+    x2, T2 = normalize_points(p2)
+    A = np.column_stack([
+        x2[:, 0] * x1[:, 0], x2[:, 0] * x1[:, 1], x2[:, 0],
+        x2[:, 1] * x1[:, 0], x2[:, 1] * x1[:, 1], x2[:, 1],
+        x1[:, 0], x1[:, 1], np.ones(len(x1)),
+    ])
+    _, _, Vt = np.linalg.svd(A)
+    F = Vt[-1].reshape(3, 3)
+    # enforce rank-2 constraint
+    U, S, Vt = np.linalg.svd(F)
+    F = U @ np.diag([S[0], S[1], 0]) @ Vt
+    F = T2.T @ F @ T1
+    return F / np.linalg.norm(F)
+
+
+def epipolar_distance(F, p1, p2):
+    x1 = to_homog(p1)
+    x2 = to_homog(p2)
+    line2 = x1 @ F.T
+    line1 = x2 @ F
+    num = np.abs(np.sum(line2 * x2, axis=1))
+    d2 = num / np.hypot(line2[:, 0], line2[:, 1])
+    d1 = num / np.hypot(line1[:, 0], line1[:, 1])
+    return 0.5 * (d1 + d2)</script>
+<script type="text/plain" id="code-ransac">def ransac_fundamental(p1, p2, max_iters=10000):
+    n = len(p1)
+    best_inliers = None
+    it = 0
+    needed = max_iters
+    while it < needed:
+        sample = rng.choice(n, 8, replace=False)
+        F_cand = eight_point(p1[sample], p2[sample])
+        inliers = epipolar_distance(F_cand, p1, p2) < F_THRESHOLD
+        if best_inliers is None or inliers.sum() > best_inliers.sum():
+            best_inliers = inliers
+            w8 = (inliers.sum() / n) ** 8
+            if w8 >= 1:
+                needed = it + 1
+            elif w8 > 0:
+                needed = int(min(max_iters, np.ceil(np.log(0.001) / np.log1p(-w8))))
+        it += 1
+    # refit on all inliers
+    for _ in range(2):
+        F = eight_point(p1[best_inliers], p2[best_inliers])
+        best_inliers = epipolar_distance(F, p1, p2) < F_THRESHOLD
+    return F, best_inliers</script>
+<script type="text/plain" id="code-ess">def essential_from_fundamental(F, K):
+    U, S, Vt = np.linalg.svd(K.T @ F @ K)
+    s = 0.5 * (S[0] + S[1])
+    return U @ np.diag([s, s, 0]) @ Vt
+
+
+def decompose_essential(E):
+    U, _, Vt = np.linalg.svd(E)
+    W = np.array([[0, -1, 0],
+                  [1, 0, 0],
+                  [0, 0, 1]])
+    R1 = U @ W @ Vt
+    R2 = U @ W.T @ Vt
+    if np.linalg.det(R1) < 0:
+        R1 = -R1
+    if np.linalg.det(R2) < 0:
+        R2 = -R2
+    t = U[:, 2]
+    return [(R1, t), (R1, -t), (R2, t), (R2, -t)]</script>
+<script type="text/plain" id="code-tri">def triangulate_midpoint(K, R, t, p1, p2):
+    Kinv = np.linalg.inv(K)
+    d1 = to_homog(p1) @ Kinv.T
+    d2 = (to_homog(p2) @ Kinv.T) @ R      # ray 2 rotated into camera-1 frame
+    C2 = -R.T @ t                          # centre of camera 2
+    w = np.cross(d1, d2)
+    A = np.stack([d1, -d2, w], axis=2)     # columns d1, -d2, w
+    n1 = np.linalg.norm(d1, axis=1)
+    n2 = np.linalg.norm(d2, axis=1)
+    parallel = np.linalg.norm(w, axis=1) < 1e-9 * n1 * n2
+    A[parallel] = np.eye(3)
+    rhs = np.broadcast_to(C2, d1.shape)[..., None]
+    sol = np.linalg.solve(A, rhs)[..., 0]
+    alpha = sol[:, 0]
+    beta = sol[:, 1]
+    X = 0.5 * (alpha[:, None] * d1 + C2 + beta[:, None] * d2)
+    alpha[parallel] = -1
+    beta[parallel] = -1
+    cos_ang = np.sum(d1 * d2, axis=1) / (n1 * n2)
+    angles = np.degrees(np.arccos(np.clip(cos_ang, -1, 1)))
+    return X, alpha, beta, angles</script>
+<script type="text/plain" id="code-reg">def register_points(P, Q):
+    p_mean = P.mean(axis=0)
+    q_mean = Q.mean(axis=0)
+    Pc = P - p_mean
+    Qc = Q - q_mean
+    U, _, Vt = np.linalg.svd(Pc.T @ Qc)
+    R = Vt.T @ U.T
+    if np.linalg.det(R) < 0:
+        Vt[2, :] *= -1
+        R = Vt.T @ U.T
+    Pr = Pc @ R.T
+    denom = np.sum(Pr * Pr)
+    if denom < 1e-12:
+        return 1.0, R, q_mean - R @ p_mean
+    s = np.sum(Pr * Qc) / denom
+    t = q_mean - s * R @ p_mean
+    return s, R, t
+
+
+def ransac_register(P, Q, camera_center, iters=2000):
+    depth = np.linalg.norm(Q - camera_center, axis=1)
+
+    def get_inliers(s, R, t):
+        dist = np.linalg.norm(Q - (s * P @ R.T + t), axis=1)
+        return dist < MERGE_THRESHOLD * depth
+
+    best = np.zeros(len(P), dtype=bool)
+    for _ in range(iters):
+        sample = rng.choice(len(P), 3, replace=False)
+        s, R, t = register_points(P[sample], Q[sample])
+        inl = get_inliers(s, R, t)
+        if inl.sum() > best.sum():
+            best = inl
+    ...
+    s, R, t = register_points(P[inl], Q[inl])     # final refit on all inliers
+    return s, R, t, inl</script>
+<script type="text/plain" id="code-ba">def residuals(x):
+    rvecs, tvecs, pts_3d = unpack(x)
+    pts_cam = rotate(pts_3d[pt_idx], rvecs[cam_idx]) + tvecs[cam_idx]
+    proj = pts_cam @ K.T
+    uv = proj[:, :2] / proj[:, 2:3]
+    return (uv - pts_2d).ravel()
+
+# each residual depends on one camera (6 numbers) and one point (3 numbers)
+sparsity = lil_matrix((2 * len(cam_idx), len(x0)), dtype=int)
+...
+res = least_squares(residuals, x0, jac_sparsity=sparsity, x_scale="jac",
+                    loss="huber", f_scale=huber, method="trf", max_nfev=200)
+
+# run_bundle_adjustment: four rounds, loose to strict
+for limit, huber in ((50, 8), (20, 3), (6, 1), (3, 1)):
+    X, observations = drop_bad_points(X, observations, pt_idx, err, limit)
+    poses, X = bundle_adjust(K, poses, X, cam_idx, pt_idx, pts_2d, cams, huber)</script>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const F_PX = 1236;
+function fit(c){const r=c.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);const w=Math.max(1,Math.round(r.width*d)),h=Math.max(1,Math.round(r.height*d));if(c.width!==w||c.height!==h){c.width=w;c.height=h}const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);return{x,w:r.width,h:r.height}}
+const redraws=[];
+const onTheme=()=>redraws.forEach(f=>f());
+new MutationObserver(onTheme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',onTheme);
+const fmt=(v,d=0)=>v.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+
+/* code blocks */
+document.querySelectorAll('code[data-src]').forEach(c=>{const s=$(c.dataset.src);if(s)c.textContent=s.textContent});
+
+/* KaTeX */
+function tex(){if(window.renderMathInElement){document.querySelectorAll('.tex').forEach(el=>renderMathInElement(el,{delimiters:[{left:'$$',right:'$$',display:true}],throwOnError:false}))}}
+if(window.renderMathInElement)tex();else addEventListener('load',tex);
+
+/* ---------- 3D viewer ---------- */
+const SCENES=[
+ {id:'s1',name:'Armchair',used:'13 of 13',pts:'19,006',b:'8.00',a:'0.45'},
+ {id:'s5',name:'Book stack',used:'13 of 17',pts:'8,726',b:'9.55',a:'0.50'},
+ {id:'s6',name:'Statue',used:'35 of 43',pts:'31,058',b:'14.18',a:'0.48'},
+ {id:'s2',name:'Bookshelf',used:'17 of 43',pts:'17,764',b:'4.72',a:'0.70'},
+ {id:'s4',name:'Wooden chair',used:'10 of 11',pts:'5,175',b:'6.29',a:'0.45'},
+ {id:'s3',name:'Books on table',used:'11 of 11',pts:'4,607',b:'13.82',a:'0.41'},
+ {id:'s7',name:'Concrete box',used:'17 of 19',pts:'9,274',b:'22.05',a:'0.65'}];
+$('restab').innerHTML=SCENES.map(s=>`<tr><td>${s.name}</td><td class="n">${s.used}</td><td class="n">${s.pts}</td><td class="n">${s.b} px</td><td class="n">${s.a} px</td></tr>`).join('')+`<tr><td>Banana (failure)</td><td class="n">2 of 15</td><td class="n">25</td><td class="n">1.68 px</td><td class="n">0.12 px</td></tr>`;
+const chips=()=>{$('vbar').innerHTML=SCENES.map((s,i)=>META&&!META[s.id]?'':`<button class="chip" data-i="${i}" aria-pressed="${i===0}"><img src="img/thumb_${s.id}.jpg" alt="">${s.name}</button>`).join('')};
+const vc=$('vcanvas'), V={yaw:0,pitch:0.1,zoom:1,auto:!reduce,t0:performance.now(),cloud:null,meta:null,cache:{}};
+let META=null;
+function loadScene(i){
+  const s=SCENES[i];
+  document.querySelectorAll('#vbar .chip').forEach(b=>b.setAttribute('aria-pressed',b.dataset.i==i));
+  $('vstat').textContent='Loading '+s.name+'…';
+  const go=()=>{const m=META[s.id];if(!m){$('vstat').textContent='No data for this scene.';return}
+    if(V.cache[s.id]){show(s,m,V.cache[s.id]);return}
+    fetch('data/'+s.id+'.json').then(r=>r.json()).then(j=>{const raw=atob(j.b),u8=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)u8[i]=raw.charCodeAt(i);const buf=u8.buffer;const n=m.n;const q=new Int16Array(buf,0,n*3),c=new Uint8Array(buf,n*6,n*3);const P=new Float32Array(n*3);for(let k=0;k<n*3;k++)P[k]=q[k]/32767*m.s;V.cache[s.id]={P,c,n};show(s,m,V.cache[s.id])}).catch(()=>{$('vstat').textContent='Could not load the point cloud.'})};
+  if(META)go();else fetch('data/scenes.json').then(r=>r.json()).then(j=>{META=j;chips();go()}).catch(()=>{$('vstat').textContent='Could not load the point cloud.'});
+}
+function show(s,m,cl){V.cloud=cl;V.meta=m;V.yaw=0;V.pitch=0.1;V.zoom=1;V.t0=performance.now();$('vstat').textContent=`${s.name} · ${fmt(m.n)} of ${fmt(m.total)} points shown · ${m.cams.length} cameras · ${s.a} px error after BA`;drawViewer()}
+$('vbar').addEventListener('click',e=>{const b=e.target.closest('.chip');if(b)loadScene(+b.dataset.i)});
+let img=null;
+function drawViewer(){
+  const {x:ctx,w,h}=fit(vc);const d=vc.width/w;
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,vc.width,vc.height);
+  if(!V.cloud)return;
+  const W=vc.width,H=vc.height;
+  if(!img||img.width!==W||img.height!==H)img=ctx.createImageData(W,H);
+  const data=img.data;data.fill(0);
+  const zb=new Float32Array(W*H).fill(1e9);
+  const cy=Math.cos(V.yaw),sy=Math.sin(V.yaw),cp=Math.cos(V.pitch),sp=Math.sin(V.pitch);
+  const D=7,f=Math.min(W,H)*2.4*V.zoom,ox=W/2,oy=H/2,ps=Math.max(2,Math.round(1.8*d));
+  const {P,c,n}=V.cloud;
+  for(let k=0;k<n;k++){const X=P[3*k],Y=P[3*k+1],Z=P[3*k+2];
+    const x1=cy*X+sy*Z,z1=-sy*X+cy*Z;const y2=cp*Y-sp*z1,z2=sp*Y+cp*z1;const dz=z2+D;if(dz<0.05)continue;
+    const u=(ox+f*x1/dz)|0,v=(oy-f*y2/dz)|0;
+    for(let a=0;a<ps;a++)for(let b=0;b<ps;b++){const uu=u+a,vv=v+b;if(uu<0||vv<0||uu>=W||vv>=H)continue;const id=vv*W+uu;if(dz<zb[id]){zb[id]=dz;const o=id*4;data[o]=c[3*k];data[o+1]=c[3*k+1];data[o+2]=c[3*k+2];data[o+3]=255}}}
+  ctx.putImageData(img,0,0);
+  const proj=(X,Y,Z)=>{const x1=cy*X+sy*Z,z1=-sy*X+cy*Z;const y2=cp*Y-sp*z1,z2=sp*Y+cp*z1;const dz=z2+D;return dz>0.05?[ox+f*x1/dz,oy-f*y2/dz]:null};
+  ctx.strokeStyle=css('--c2');ctx.lineWidth=1.2*d;
+  const sz=V.meta.camsize;
+  for(const cam of V.meta.cams){const [C,r0,r1,r2]=cam;
+    const corner=(a,b)=>[C[0]+sz*(a*r0[0]+b*r1[0]+1.4*r2[0]),C[1]+sz*(a*r0[1]+b*r1[1]+1.4*r2[1]),C[2]+sz*(a*r0[2]+b*r1[2]+1.4*r2[2])];
+    const pc=proj(...C),q=[corner(-1,-1.33),corner(1,-1.33),corner(1,1.33),corner(-1,1.33)].map(p=>proj(...p));
+    if(!pc||q.some(v=>!v))continue;
+    ctx.beginPath();for(const v of q){ctx.moveTo(pc[0],pc[1]);ctx.lineTo(v[0],v[1])}
+    ctx.moveTo(q[0][0],q[0][1]);for(const v of [q[1],q[2],q[3],q[0]])ctx.lineTo(v[0],v[1]);ctx.stroke()}
+}
+let drag=null;
+vc.parentElement.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;drag={x:e.clientX,y:e.clientY,yaw:V.yaw,pitch:V.pitch};V.auto=false;vc.parentElement.setPointerCapture(e.pointerId)});
+vc.parentElement.addEventListener('pointermove',e=>{if(!drag)return;V.yaw=drag.yaw+(e.clientX-drag.x)*0.008;V.pitch=Math.max(-1.4,Math.min(1.4,drag.pitch+(e.clientY-drag.y)*0.008));drawViewer()});
+vc.parentElement.addEventListener('pointerup',()=>drag=null);
+vc.parentElement.addEventListener('dblclick',()=>{V.yaw=0;V.pitch=0.1;V.zoom=1;drawViewer()});
+$('vzin').onclick=()=>{V.zoom=Math.min(4,V.zoom*1.25);drawViewer()};
+$('vzout').onclick=()=>{V.zoom=Math.max(0.4,V.zoom/1.25);drawViewer()};
+$('vreset').onclick=()=>{V.yaw=0;V.pitch=0.1;V.zoom=1;V.auto=!reduce;V.t0=performance.now();drawViewer()};
+$('viewer').addEventListener('keydown',e=>{const k={ArrowLeft:[-.1,0],ArrowRight:[.1,0],ArrowUp:[0,-.1],ArrowDown:[0,.1]}[e.key];if(k){e.preventDefault();V.auto=false;V.yaw+=k[0];V.pitch+=k[1];drawViewer()}});
+let vis=true;new IntersectionObserver(es=>{vis=es[0].isIntersecting}).observe(vc);
+function tick(t){if(V.auto&&vis&&V.cloud){V.yaw=0.5*Math.sin((t-V.t0)/4200);drawViewer()}requestAnimationFrame(tick)}
+requestAnimationFrame(tick);
+const vro=new ResizeObserver(()=>drawViewer());vro.observe(vc);
+redraws.push(drawViewer);
+loadScene(0);
+
+/* ---------- pinhole ---------- */
+const pin={X:560,Y:70,f:90};
+function drawPin(){
+  const s=$('pinsvg'),O=250,A=150,f=pin.f,Z=pin.X-O,Yw=A-pin.Y,yi=f*Yw/Z;
+  const ink=css('--ink'),mu=css('--muted'),c1=css('--c1'),pt=css('--pt');
+  s.innerHTML=`<g font-family="Instrument Sans,sans-serif" font-size="14">
+  <line x1="20" y1="${A}" x2="740" y2="${A}" stroke="${mu}" stroke-dasharray="4 5"/>
+  <text x="660" y="${A+20}" fill="${mu}">optical axis</text>
+  <line x1="${O}" y1="30" x2="${O}" y2="${A-6}" stroke="${ink}" stroke-width="4"/><line x1="${O}" y1="${A+6}" x2="${O}" y2="270" stroke="${ink}" stroke-width="4"/>
+  <text x="${O+8}" y="44" fill="${ink}">pinhole</text>
+  <line x1="${O-f}" y1="40" x2="${O-f}" y2="260" stroke="${c1}" stroke-width="3"/>
+  <text x="${O-f-8}" y="282" fill="${c1}" text-anchor="end">sensor</text>
+  <line x1="${O+f}" y1="60" x2="${O+f}" y2="240" stroke="${c1}" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <line x1="${pin.X}" y1="${pin.Y}" x2="${O-f}" y2="${A+yi}" stroke="${pt}" stroke-width="1.6"/>
+  <circle cx="${O-f}" cy="${A+yi}" r="5" fill="${c1}"/><circle cx="${O+f}" cy="${A-yi}" r="4" fill="none" stroke="${c1}" stroke-width="1.5"/>
+  <line x1="${O-f}" y1="${A+26}" x2="${O}" y2="${A+26}" stroke="${mu}"/><text x="${O-f/2}" y="${A+42}" fill="${mu}" text-anchor="middle">f</text>
+  <line x1="${O}" y1="${A-0}" x2="${pin.X}" y2="${A}" stroke="none"/>
+  <text x="${(O+pin.X)/2}" y="${A+(Yw>0?20:-10)}" fill="${mu}" text-anchor="middle">Z</text>
+  <line x1="${pin.X+16}" y1="${A}" x2="${pin.X+16}" y2="${pin.Y}" stroke="${mu}"/><text x="${pin.X+22}" y="${(A+pin.Y)/2+4}" fill="${mu}">Y</text>
+  <circle cx="${pin.X}" cy="${pin.Y}" r="10" fill="${pt}" style="cursor:grab"/>
+  </g>`;
+  $('pinread').innerHTML=`Y = ${fmt(Yw)}, Z = ${fmt(Z)}, f = ${f} &nbsp;→&nbsp; image height = f·Y/Z = <b>${fmt(yi,1)}</b>`;
+}
+const pinS=$('pinsvg');let pdrag=false;
+const svgPt=e=>{const p=pinS.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(pinS.getScreenCTM().inverse())};
+pinS.addEventListener('pointerdown',e=>{pdrag=true;pinS.setPointerCapture(e.pointerId);movePin(e)});
+pinS.addEventListener('pointermove',e=>{if(pdrag)movePin(e)});
+pinS.addEventListener('pointerup',()=>pdrag=false);
+function movePin(e){const p=svgPt(e);pin.X=Math.max(330,Math.min(730,p.x));pin.Y=Math.max(30,Math.min(270,p.y));drawPin()}
+$('pinf').addEventListener('input',e=>{pin.f=+e.target.value;$('pinfo').textContent=pin.f;drawPin()});
+drawPin();redraws.push(drawPin);
+
+/* ---------- distortion ---------- */
+function drawDist(){
+  const {x:ctx,w,h}=fit($('distc'));const k1=+$('k1').value;
+  ctx.clearRect(0,0,w,h);
+  const IW=1200,IH=1600,cx=594,cy=813,sc=Math.min((w-40)/IW,(h-40)/IH)/1.12,ox=w/2,oy=h/2;
+  const D=(u,v)=>{const x=(u-cx)/F_PX,y=(v-cy)/F_PX,r2=x*x+y*y,g=1+k1*r2;return[cx+x*g*F_PX,cy+y*g*F_PX]};
+  const S=(p)=>[ox+(p[0]-IW/2)*sc,oy+(p[1]-IH/2)*sc];
+  ctx.lineWidth=1;ctx.strokeStyle=css('--rule');ctx.strokeRect(ox-IW/2*sc,oy-IH/2*sc,IW*sc,IH*sc);
+  ctx.strokeStyle=css('--ink');ctx.lineWidth=1.2;
+  for(let i=0;i<=8;i++){const u=i*IW/8;ctx.beginPath();for(let j=0;j<=40;j++){const p=S(D(u,j*IH/40));j?ctx.lineTo(...p):ctx.moveTo(...p)}ctx.stroke()}
+  for(let i=0;i<=10;i++){const v=i*IH/10;ctx.beginPath();for(let j=0;j<=40;j++){const p=S(D(j*IW/40,v));j?ctx.lineTo(...p):ctx.moveTo(...p)}ctx.stroke()}
+  const c0=D(0,0);const sh=Math.hypot(c0[0],c0[1]);
+  ctx.fillStyle=css('--pt');const q=S(c0);ctx.beginPath();ctx.arc(q[0],q[1],4,0,7);ctx.fill();
+  $('k1o').textContent=k1.toFixed(3);
+  $('distread').innerHTML=`k₁ = ${k1.toFixed(3)} · ${k1<0?'barrel: corners pulled in':k1>0?'pincushion: corners pushed out':'no distortion'} · the top-left corner moves <b>${fmt(sh,0)} px</b>`;
+}
+$('k1').addEventListener('input',drawDist);
+$('k1mine').onclick=()=>{$('k1').value=0.03;drawDist()};
+$('k1barrel').onclick=()=>{$('k1').value=-0.25;drawDist()};
+const dro=new ResizeObserver(drawDist);dro.observe($('distc'));redraws.push(drawDist);
+
+/* ---------- epipolar ---------- */
+let EPI=null,epiState={side:'L',u:0,v:0,snap:0};
+fetch('data/epi.json').then(r=>r.json()).then(j=>{EPI=j;const p=j.pairs[0];epiState={side:'L',u:p[0],v:p[1],snap:0};drawEpi()}).catch(()=>{$('epiread').textContent='Could not load the epipolar data.'});
+function epiLine(F,x,y,transpose){const a=transpose?[F[0][0]*x+F[1][0]*y+F[2][0],F[0][1]*x+F[1][1]*y+F[2][1],F[0][2]*x+F[1][2]*y+F[2][2]]:[F[0][0]*x+F[0][1]*y+F[0][2],F[1][0]*x+F[1][1]*y+F[1][2],F[2][0]*x+F[2][1]*y+F[2][2]];return a}
+function drawEpi(){
+  if(!EPI)return;
+  const L=$('epiL').querySelector('canvas'),R=$('epiR').querySelector('canvas');
+  const a=fit(L),b=fit(R);const kL=a.w/EPI.w,kR=b.w/EPI.w;
+  a.x.clearRect(0,0,a.w,a.h);b.x.clearRect(0,0,b.w,b.h);
+  const c1=css('--c1'),c2=css('--c2');
+  for(const p of EPI.pairs){a.x.fillStyle='rgba(255,255,255,.85)';a.x.beginPath();a.x.arc(p[0]*kL,p[1]*kL,2.2,0,7);a.x.fill();b.x.fillStyle='rgba(255,255,255,.85)';b.x.beginPath();b.x.arc(p[2]*kR,p[3]*kR,2.2,0,7);b.x.fill()}
+  const fromL=epiState.side==='L';const src=fromL?a:b,dst=fromL?b:a,ks=fromL?kL:kR,kd=fromL?kR:kL;
+  const l=epiLine(EPI.F,epiState.u,epiState.v,!fromL);
+  const y0=-(l[2])/l[1],y1=-(l[0]*EPI.w+l[2])/l[1];
+  dst.x.strokeStyle=fromL?c2:c1;dst.x.lineWidth=2.5;dst.x.beginPath();dst.x.moveTo(0,y0*kd);dst.x.lineTo(EPI.w*kd,y1*kd);dst.x.stroke();
+  src.x.fillStyle=fromL?c1:c2;src.x.strokeStyle='#fff';src.x.lineWidth=2;src.x.beginPath();src.x.arc(epiState.u*ks,epiState.v*ks,7,0,7);src.x.fill();src.x.stroke();
+  let txt=`Line in the ${fromL?'right':'left'} photo: ${fmt(l[0],5)}·u + ${fmt(l[1],5)}·v + ${fmt(l[2],3)} = 0.`;
+  if(epiState.snap!==null){const p=EPI.pairs[epiState.snap];const m=fromL?[p[2],p[3]]:[p[0],p[1]];
+    dst.x.fillStyle=fromL?c2:c1;dst.x.strokeStyle='#fff';dst.x.beginPath();dst.x.arc(m[0]*kd,m[1]*kd,7,0,7);dst.x.fill();dst.x.stroke();
+    const dist=Math.abs(l[0]*m[0]+l[1]*m[1]+l[2])/Math.hypot(l[0],l[1]);
+    txt=`You picked a real match. Its partner is <b>${fmt(dist,2)} px</b> from the epipolar line (in the 1200 × 1600 image).`}
+  else txt+=' Move near a white dot to snap to a real match.';
+  $('epiread').innerHTML=txt;
+}
+['L','R'].forEach(side=>{const el=$('epi'+side);
+  const mv=e=>{if(!EPI)return;const r=el.getBoundingClientRect(),k=r.width/EPI.w;let u=(e.clientX-r.left)/k,v=(e.clientY-r.top)/k;let snap=null,best=14/k;
+    EPI.pairs.forEach((p,i)=>{const q=side==='L'?[p[0],p[1]]:[p[2],p[3]];const d=Math.hypot(q[0]-u,q[1]-v);if(d<best){best=d;snap=i}});
+    if(snap!==null){const p=EPI.pairs[snap];[u,v]=side==='L'?[p[0],p[1]]:[p[2],p[3]]}
+    epiState={side,u,v,snap};drawEpi()};
+  el.addEventListener('pointermove',mv);el.addEventListener('pointerdown',mv)});
+const ero=new ResizeObserver(drawEpi);ero.observe($('epiL'));redraws.push(drawEpi);
+
+/* ---------- RANSAC toy ---------- */
+let RS;
+function rand(seed){let s=seed;return()=>{s=(s*1664525+1013904223)%4294967296;return s/4294967296}}
+let rsSeed=7;
+function gauss(r){return Math.sqrt(-2*Math.log(r()+1e-9))*Math.cos(2*Math.PI*r())}
+function rsNew(){const r=rand(rsSeed++);const pts=[];for(let i=0;i<45;i++){const x=0.06+0.88*r();pts.push([x,0.28+0.42*x+0.018*gauss(r)])}for(let i=0;i<25;i++)pts.push([0.04+0.92*r(),0.05+0.9*r()]);RS={pts,it:0,best:null,cand:null,r};drawRS()}
+function lineFrom(a,b){const nx=b[1]-a[1],ny=a[0]-b[0],L=Math.hypot(nx,ny)||1;return[nx/L,ny/L,-(nx*a[0]+ny*a[1])/L]}
+function inl(l){return RS.pts.map(p=>Math.abs(l[0]*p[0]+l[1]*p[1]+l[2])<0.035)}
+function rsStep(){const n=RS.pts.length;let i=(RS.r()*n)|0,j=(RS.r()*n)|0;if(i===j)j=(j+1)%n;const l=lineFrom(RS.pts[i],RS.pts[j]);const m=inl(l),c=m.filter(Boolean).length;RS.cand={l,i,j,c};RS.it++;if(!RS.best||c>RS.best.c)RS.best={l,m,c}}
+function drawRS(){
+  const {x:ctx,w,h}=fit($('rsc'));ctx.clearRect(0,0,w,h);
+  const pad=24,X=x=>pad+x*(w-2*pad),Y=y=>h-pad-y*(h-2*pad);
+  const seg=(l)=>{const p=[];for(const x of [0,1]){if(Math.abs(l[1])>1e-6)p.push([x,-(l[0]*x+l[2])/l[1]])}return p};
+  const ink=css('--ink'),mu=css('--muted'),c1=css('--c1'),c2=css('--c2');
+  if(RS.best){const l=RS.best.l,p=seg(l);const off=0.035/Math.abs(l[1]);ctx.fillStyle=c1+'22';ctx.beginPath();ctx.moveTo(X(p[0][0]),Y(p[0][1]+off));ctx.lineTo(X(p[1][0]),Y(p[1][1]+off));ctx.lineTo(X(p[1][0]),Y(p[1][1]-off));ctx.lineTo(X(p[0][0]),Y(p[0][1]-off));ctx.fill();
+    ctx.strokeStyle=c1;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(X(p[0][0]),Y(p[0][1]));ctx.lineTo(X(p[1][0]),Y(p[1][1]));ctx.stroke()}
+  if(RS.cand){const p=seg(RS.cand.l);ctx.strokeStyle=c2;ctx.lineWidth=1.5;ctx.setLineDash([6,5]);ctx.beginPath();ctx.moveTo(X(p[0][0]),Y(p[0][1]));ctx.lineTo(X(p[1][0]),Y(p[1][1]));ctx.stroke();ctx.setLineDash([])}
+  RS.pts.forEach((p,k)=>{ctx.fillStyle=RS.best&&RS.best.m[k]?c1:mu;ctx.beginPath();ctx.arc(X(p[0]),Y(p[1]),4,0,7);ctx.fill()});
+  if(RS.cand)for(const k of [RS.cand.i,RS.cand.j]){ctx.strokeStyle=c2;ctx.lineWidth=2;ctx.beginPath();ctx.arc(X(RS.pts[k][0]),Y(RS.pts[k][1]),9,0,7);ctx.stroke()}
+  $('rsread').innerHTML=RS.it?`Guess ${RS.it}: this line has <b class="c2">${RS.cand.c}</b> supporters · best so far <b class="c1">${RS.best.c}</b> of 70 (45 points are truly on the line)`:'70 points: 45 on a line plus 25 random outliers. Press "One guess".';
+}
+$('rs1').onclick=()=>{rsStep();drawRS()};
+$('rs20').onclick=()=>{for(let k=0;k<20;k++)rsStep();drawRS()};
+$('rsnew').onclick=rsNew;
+rsNew();const rro=new ResizeObserver(drawRS);rro.observe($('rsc'));redraws.push(drawRS);
+
+function drawW(){const w=+$('wr').value,w8=w**8,N=Math.min(10000,Math.ceil(Math.log(0.001)/Math.log1p(-w8)));$('wro').textContent=Math.round(w*100)+'%';
+  $('wread').innerHTML=`With ${Math.round(w*100)}% correct matches, a sample of 8 is clean with probability ${(w8*100).toFixed(w8<0.01?2:1)}%, so RANSAC needs about <b>${fmt(N)}</b> samples. ${Math.abs(w-0.89)<0.006?'This is my book-stack pair: 2,453 of 2,766 matches were correct.':''}`}
+$('wr').addEventListener('input',drawW);drawW();
+
+/* ---------- four poses ---------- */
+function drawPoses(){
+  const c1=css('--c1'),c2=css('--c2'),pt=css('--pt'),mu=css('--muted'),ink=css('--ink');
+  const panel=(px,label,ok,A,B,X)=>{
+    const cam=(c,col,up)=>{const d=up?-1:1;return `<path d="M${c[0]} ${c[1]} L${c[0]-14} ${c[1]+18*d} L${c[0]+14} ${c[1]+18*d}Z" fill="${col}" opacity=".9"/>`};
+    const ray=(c,front,col)=>front?`<line x1="${c[0]}" y1="${c[1]}" x2="${X[0]}" y2="${X[1]}" stroke="${col}" stroke-width="2"/>`:`<line x1="${c[0]}" y1="${c[1]}" x2="${X[0]}" y2="${X[1]}" stroke="${col}" stroke-width="2" stroke-dasharray="5 4"/>`;
+    return `<g transform="translate(${px},0)"><rect x="4" y="4" width="232" height="232" rx="10" fill="none" stroke="${ok?ink:css('--rule')}" stroke-width="${ok?2:1}"/>
+    ${ray(A[0],A[2],c1)}${ray(B[0],B[2],c2)}${cam(A[0],c1,A[1])}${cam(B[0],c2,B[1])}
+    <circle cx="${X[0]}" cy="${X[1]}" r="7" fill="${pt}"/>
+    <text x="120" y="226" text-anchor="middle" font-size="15" font-family="Instrument Sans,sans-serif" fill="${ok?ink:mu}" font-weight="${ok?600:400}">${label}</text></g>`};
+  $('posesvg').innerHTML=
+    panel(0,'in front of both ✓',true,[[70,120],true,true],[[170,120],true,true],[120,40])+
+    panel(253,'behind both',false,[[160,120],true,false],[[80,120],true,false],[120,195])+
+    panel(506,'in front of 1 only',false,[[70,120],true,true],[[170,120],false,false],[120,40])+
+    panel(759,'in front of 2 only',false,[[160,120],true,false],[[80,120],false,true],[120,195]);
+}
+drawPoses();redraws.push(drawPoses);
+
+/* ---------- triangulation uncertainty ---------- */
+function intersect(C1,d1,C2,d2){const det=d1[0]*(-d2[1])-d1[1]*(-d2[0]);if(Math.abs(det)<1e-12)return null;const bx=C2[0]-C1[0],by=C2[1]-C1[1];const a=(bx*(-d2[1])-by*(-d2[0]))/det;return[C1[0]+a*d1[0],C1[1]+a*d1[1]]}
+function drawTri(){
+  const {x:ctx,w,h}=fit($('tric'));ctx.clearRect(0,0,w,h);
+  const b=+$('tb').value,nz=+$('tn').value,Z=2.0;
+  $('tbo').textContent=Math.round(b*100)+' cm';$('tno').textContent=nz.toFixed(1)+' px';
+  const C1=[-b/2,0],C2=[b/2,0],P=[0,Z],sig=nz/F_PX;
+  const dir=(C,ang)=>{const a=Math.atan2(P[1]-C[1],P[0]-C[0])+ang;return[Math.cos(a),Math.sin(a)]};
+  const quad=e=>{const r=[];for(const s1 of [-1,1])for(const s2 of [-1,1])r.push(intersect(C1,dir(C1,s1*e*sig),C2,dir(C2,s2*e*sig)));return r};
+  const qr=quad(1);
+  const c1=css('--c1'),c2=css('--c2'),pt=css('--pt'),mu=css('--muted'),ru=css('--rule'),ink=css('--ink');
+  const narrow=w<560,gap=16,LW=narrow?w:Math.round(w*0.42),boxX=narrow?0:LW+gap,boxY=narrow?h*0.5:0,BW=narrow?w:w-LW-gap,BH=narrow?h*0.5:h;
+  const oh=narrow?h*0.5-8:h;
+  // overview
+  const sc=Math.min((LW-30)/1.4,(oh-50)/2.25),ox=LW/2,oy=oh-26,S=p=>[ox+p[0]*sc,oy-p[1]*sc];
+  ctx.font='13px Instrument Sans, sans-serif';
+  for(const [C,col] of [[C1,c1],[C2,c2]]){ctx.strokeStyle=col;ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(...S(C));ctx.lineTo(...S(P));ctx.stroke();const p=S(C);ctx.fillStyle=col;ctx.beginPath();ctx.arc(p[0],p[1],7,0,7);ctx.fill()}
+  const pp=S(P);ctx.strokeStyle=ink;ctx.lineWidth=1;ctx.strokeRect(pp[0]-9,pp[1]-9,18,18);
+  ctx.fillStyle=mu;ctx.fillText('point, 2 m away',pp[0]+14,pp[1]+4);ctx.fillText('cameras',ox+b/2*sc+12,oy+4);
+  // zoom box: 1 px of the box = 0.25 mm
+  const k=Math.min(BW,BH)/120, zx=boxX+BW/2, zy=boxY+BH/2, Zm=p=>[zx+(p[0]-P[0])*1000*k, zy-(p[1]-P[1])*1000*k];
+  ctx.save();ctx.beginPath();ctx.rect(boxX,boxY,BW,BH);ctx.clip();
+  ctx.strokeStyle=ru;ctx.lineWidth=1;for(let g=-200;g<=200;g+=10){const a=Zm([P[0]+g/1000,P[1]]),c=Zm([P[0],P[1]+g/1000]);ctx.beginPath();ctx.moveTo(a[0],boxY);ctx.lineTo(a[0],boxY+BH);ctx.moveTo(boxX,c[1]);ctx.lineTo(boxX+BW,c[1]);ctx.stroke()}
+  for(const [C,col] of [[C1,c1],[C2,c2]]){for(const sgn of [-1,1]){const d=dir(C,sgn*sig);const a=[C[0]+d[0]*(Z-0.4),C[1]+d[1]*(Z-0.4)],e=[C[0]+d[0]*(Z+0.4),C[1]+d[1]*(Z+0.4)];ctx.strokeStyle=col;ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(...Zm(a));ctx.lineTo(...Zm(e));ctx.stroke()}}
+  if(qr.every(Boolean)){ctx.fillStyle=pt+'aa';ctx.beginPath();[qr[0],qr[1],qr[3],qr[2]].forEach((p,i)=>i?ctx.lineTo(...Zm(p)):ctx.moveTo(...Zm(p)));ctx.fill()}
+  ctx.restore();ctx.strokeStyle=ink;ctx.strokeRect(boxX+.5,boxY+.5,BW-1,BH-1);
+  ctx.fillStyle=css('--bg');ctx.fillRect(boxX+8,boxY+8,narrow?170:190,22);ctx.fillStyle=mu;ctx.fillText('zoom on the point · grid = 1 cm',boxX+14,boxY+24);
+  const ang=2*Math.atan(b/2/Z)*180/Math.PI;
+  let dz=NaN;if(qr.every(Boolean)){const zs=qr.map(p=>p[1]);dz=(Math.max(...zs)-Math.min(...zs))/2}
+  $('triread').innerHTML=`Angle between the rays: <b>${ang.toFixed(1)}°</b> · depth uncertainty ≈ <b>±${isFinite(dz)?fmt(dz*1000,1):'∞'} mm</b> for ${nz.toFixed(1)} px of noise`+(ang<4?` · <span class="c2">below 4°: my keyframe selection would skip this pair</span>`:'');
+}
+['tb','tn'].forEach(id=>$(id).addEventListener('input',drawTri));
+const tro=new ResizeObserver(drawTri);tro.observe($('tric'));redraws.push(drawTri);
+
+/* ---------- keyframe strip ---------- */
+function drawKF(){
+  const used=[0,2,3,5,6,8,9,10,11,12,13,15,16],ang=[7.5,8.0,9.5,5.0,12.2,6.6,5.3,5.0,4.5,4.4,8.8,0.8];
+  const X=i=>40+i*57.5,y=105,c1=css('--c1'),mu=css('--muted'),ink=css('--ink'),c2=css('--c2');
+  let s='<g font-family="Instrument Sans,sans-serif" font-size="13">';
+  for(let k=0;k<used.length-1;k++){const a=X(used[k]),b=X(used[k+1]),m=(a+b)/2,hh=18+(b-a)*0.35;const fb=ang[k]<4;
+    s+=`<path d="M${a} ${y-10} Q${m} ${y-10-hh*1.6} ${b} ${y-10}" fill="none" stroke="${fb?c2:mu}" stroke-width="1.4" ${fb?'stroke-dasharray="4 3"':''}/><text x="${m}" y="${y-14-hh*0.8}" text-anchor="middle" fill="${fb?c2:ink}">${ang[k]}°</text>`}
+  for(let i=0;i<17;i++){const u=used.includes(i);s+=`<circle cx="${X(i)}" cy="${y}" r="9" fill="${u?c1:'none'}" stroke="${u?c1:mu}" stroke-width="1.5"/><text x="${X(i)}" y="${y+30}" text-anchor="middle" fill="${mu}">${i}</text>`}
+  $('kf').innerHTML=s+'</g>';
+}
+drawKF();redraws.push(drawKF);
+
+/* ---------- registration toy ---------- */
+let REG;
+function sim2(P,Q){const n=P.length;let px=0,py=0,qx=0,qy=0;for(let i=0;i<n;i++){px+=P[i][0];py+=P[i][1];qx+=Q[i][0];qy+=Q[i][1]}px/=n;py/=n;qx/=n;qy/=n;let a=0,b=0,pp=0;
+  for(let i=0;i<n;i++){const x=P[i][0]-px,y=P[i][1]-py,u=Q[i][0]-qx,v=Q[i][1]-qy;a+=x*u+y*v;b+=x*v-y*u;pp+=x*x+y*y}
+  const th=Math.atan2(b,a),s=Math.hypot(a,b)/(pp||1),c=Math.cos(th),sn=Math.sin(th);return{s,th,tx:qx-s*(c*px-sn*py),ty:qy-s*(sn*px+c*py)}}
+const apply=(T,p)=>{const c=Math.cos(T.th),s=Math.sin(T.th);return[T.s*(c*p[0]-s*p[1])+T.tx,T.s*(s*p[0]+c*p[1])+T.ty]};
+function regNew(){const r=rand(11);const P=[];
+  for(let i=0;i<26;i++){const a=i/26*2*Math.PI;const rr=0.5+0.18*Math.cos(3*a)+0.05*Math.sin(5*a);P.push([rr*Math.cos(a)*1.1,rr*Math.sin(a)*0.8])}
+  const T={s:0.55,th:0.6,tx:0.35,ty:0.05};const Q=P.map(p=>{const q=apply(T,p);return[q[0]+0.008*gauss(r),q[1]+0.008*gauss(r)]});
+  const bad=[3,9,15,21];bad.forEach(k=>{Q[k]=[-0.15+0.9*r(),-0.5+0.9*r()]});
+  REG={P,Q,bad,true:T,cur:{s:1,th:0,tx:0,ty:0},target:null,label:''};drawReg()}
+function drawReg(){
+  const {x:ctx,w,h}=fit($('regc'));ctx.clearRect(0,0,w,h);
+  const sc=Math.min(w/2.4,h/1.6),ox=w/2-0.1*sc,oy=h/2,S=p=>[ox+p[0]*sc,oy-p[1]*sc];
+  const c1=css('--c1'),c2=css('--c2'),mu=css('--muted');
+  const Pm=REG.P.map(p=>apply(REG.cur,p));
+  ctx.lineWidth=1;REG.Q.forEach((q,i)=>{ctx.strokeStyle=mu;ctx.setLineDash(REG.bad.includes(i)?[2,3]:[]);ctx.globalAlpha=.6;ctx.beginPath();ctx.moveTo(...S(Pm[i]));ctx.lineTo(...S(q));ctx.stroke()});ctx.setLineDash([]);ctx.globalAlpha=1;
+  const poly=(pts,col,fillA)=>{ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(...S(p)):ctx.moveTo(...S(p)));ctx.closePath();ctx.stroke();pts.forEach(p=>{ctx.fillStyle=col;ctx.beginPath();ctx.arc(...S(p),3.5,0,7);ctx.fill()})};
+  const good=REG.Q.filter((_,i)=>!REG.bad.includes(i));
+  poly(Pm,c2);
+  REG.Q.forEach((q,i)=>{ctx.fillStyle=c1;ctx.beginPath();ctx.arc(...S(q),4,0,7);ctx.fill()});
+  const err=REG.P.map((p,i)=>REG.bad.includes(i)?null:Math.hypot(...apply(REG.cur,p).map((v,k)=>v-REG.Q[i][k]))).filter(v=>v!==null);
+  const me=err.reduce((a,b)=>a+b,0)/err.length;
+  $('regread').innerHTML=(REG.label?REG.label+' · ':'')+`scale s = <b>${REG.cur.s.toFixed(3)}</b> (true 0.550) · rotation <b>${(REG.cur.th*180/Math.PI).toFixed(1)}°</b> (true 34.4°) · mean error on the good points <b>${(me*100).toFixed(1)}</b> (units ×100)`;
+}
+function animateReg(T,label){REG.label=label;const A={...REG.cur};if(reduce){REG.cur=T;drawReg();return}const t0=performance.now();
+  const step=t=>{const k=Math.min(1,(t-t0)/900),e=k<.5?2*k*k:1-((-2*k+2)**2)/2;REG.cur={s:A.s+(T.s-A.s)*e,th:A.th+(T.th-A.th)*e,tx:A.tx+(T.tx-A.tx)*e,ty:A.ty+(T.ty-A.ty)*e};drawReg();if(k<1)requestAnimationFrame(step)};requestAnimationFrame(step)}
+$('regall').onclick=()=>animateReg(sim2(REG.P,REG.Q),'Least squares on all 26 points');
+$('regran').onclick=()=>{const r=rand(5),n=REG.P.length;let best=null;
+  for(let it=0;it<200;it++){const i=(r()*n)|0;let j=(r()*n)|0;if(i===j)continue;const T=sim2([REG.P[i],REG.P[j]],[REG.Q[i],REG.Q[j]]);
+    const m=REG.P.map((p,k)=>Math.hypot(...apply(T,p).map((v,q)=>v-REG.Q[k][q]))<0.04);const c=m.filter(Boolean).length;if(!best||c>best.c)best={c,m}}
+  const P=REG.P.filter((_,k)=>best.m[k]),Q=REG.Q.filter((_,k)=>best.m[k]);animateReg(sim2(P,Q),`RANSAC: ${best.c} inliers, refit on them`)};
+$('regreset').onclick=()=>{REG.cur={s:1,th:0,tx:0,ty:0};REG.label='';drawReg()};
+regNew();const gro=new ResizeObserver(drawReg);gro.observe($('regc'));redraws.push(drawReg);
+
+/* ---------- BA ---------- */
+$('cmpr').addEventListener('input',e=>$('cmp').style.setProperty('--x',e.target.value+'%'));
+const BA=[['After merging',9.55],['Round 1 (drop > 50 px)',1.617],['Round 2 (drop > 20 px)',1.570],['Round 3 (drop > 6 px)',1.323],['Round 4 (drop > 3 px)',0.569],['Final (drop > 2 px)',0.50]];
+$('bars').innerHTML=BA.map(([l,v])=>`<div><span>${l}</span><i style="width:${Math.max(1.5,v/9.55*100)}%"></i><span>${v.toFixed(2)} px</span></div>`).join('');
+}
+</script>
+</body>
+</html>
