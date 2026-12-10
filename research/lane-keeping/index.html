@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A lane finder that knows when it is guessing</title>
+<meta name="claude:search" content="An interactive, Distill-style article on classical lane detection for a Lane Keeping Assist: a perspective transform to a bird's-eye view, a morphological top-hat that finds painted lane lines, a sliding-window search, a polynomial fit, plausibility checks and a DETECTED, PREDICTED or LOST state with a score for each line. Readers play real road videos with the detected lane drawn on top, drag the corners of the perspective transform and change filters and checks on real frames. Also known as an advanced lane lines explainer or lane detection tutorial.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* VOICE: a calm research article you can play with, first person, plain words.
+   IDEA: a Distill journal page; every figure is a small working instrument fed by the real logs.
+   PICTURE: the real road video with the lane my code found, drawn frame by frame from its log.
+   COLOUR and TYPE: white page, near-black ink; left line blue, right line red; DETECTED green, PREDICTED amber, LOST grey. Newsreader text, Instrument Sans labels.
+   LAYOUT: 680px reading column, wide figures to 1080px, margin notes in the right gutter on wide screens. */
+:root{color-scheme:light;--bg:#ffffff;--ink:#1b1b1d;--muted:#66666c;--rule:#e6e6e8;--panel:#f5f5f3;--cL:#2459d6;--cR:#d1343a;--det:#0aac23;--pred:#fbb315;--lost:#c4c4c9;--c1:#2459d6}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#141416;--ink:#ebe9e4;--muted:#9a99a0;--rule:#2b2b30;--panel:#1c1c20;--cL:#5b8ef5;--cR:#f05a5e;--det:#0aac23;--pred:#fbb315;--lost:#4a4a51;--c1:#6d9bff}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141416;--ink:#ebe9e4;--muted:#9a99a0;--rule:#2b2b30;--panel:#1c1c20;--cL:#5b8ef5;--cR:#f05a5e;--det:#0aac23;--pred:#fbb315;--lost:#4a4a51;--c1:#6d9bff}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.62 Newsreader,Georgia,serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+main>*{max-width:680px;margin-inline:auto;padding-inline:20px}
+main>.wide{max-width:1080px}
+h1,h2,h3{font-weight:500;text-wrap:balance;line-height:1.12}
+h2{font-size:32px;margin:72px auto 14px;padding-top:28px;border-top:1px solid var(--rule)}
+h3{font-size:22px;margin:36px auto 8px}
+p{margin:0 auto 18px}
+a{color:inherit;text-decoration-color:var(--muted);text-underline-offset:3px}
+.ui,figcaption,.note,button,.chip,table{font-family:"Instrument Sans",system-ui,sans-serif}
+figcaption{font-size:14px;line-height:1.5;color:var(--muted);margin-top:10px}
+figcaption b{color:var(--ink);font-weight:600}
+figure{margin:28px auto 34px}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px}
+p code,li code,td code{background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--panel);padding:16px 18px;border-radius:8px;overflow-x:auto;line-height:1.5;margin:10px 0 0}
+details{margin:0 auto 24px}
+summary{cursor:pointer;font:500 14px "Instrument Sans",sans-serif;color:var(--muted);padding:6px 0}
+summary:hover{color:var(--ink)}
+button,.chip{font-size:14px;font-weight:500;min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--muted)}
+button:disabled{opacity:.45;cursor:default}
+.chip[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+button:focus-visible,input:focus-visible,summary:focus-visible,canvas:focus-visible,.wipe:focus-visible{outline:2px solid var(--c1);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--c1);height:28px}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;font:14px "Instrument Sans",sans-serif;margin-top:12px}
+.ctrl label{display:flex;gap:10px;align-items:center;flex:1 1 220px}
+.ctrl output{font-variant-numeric:tabular-nums;min-width:4.5em;font-weight:600}
+.read{font:14px/1.55 "Instrument Sans",sans-serif;background:var(--panel);border-radius:8px;padding:10px 14px;margin-top:10px;font-variant-numeric:tabular-nums;min-height:3.2em}
+.hint{font-style:italic;color:var(--muted);font-size:16px}
+.fig{position:relative;background:var(--panel);border-radius:10px;overflow:hidden}
+.fig>canvas,.fig>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.note{font-size:13.5px;line-height:1.5;color:var(--muted);border-left:2px solid var(--rule);padding-left:12px;margin:0 auto 18px}
+@media(min-width:1180px){.note{float:right;clear:right;width:230px;padding-right:0;margin-right:calc(50% - 590px);margin-top:4px}main>.wide,main>h2{clear:right}}
+.tex{overflow-x:auto}
+.katex-display{margin:14px 0 20px;overflow-x:auto;overflow-y:hidden;padding:2px 0}
+table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:600;border-bottom:1px solid var(--ink);padding:8px 10px 6px;vertical-align:bottom}
+td{border-bottom:1px solid var(--rule);padding:8px 10px;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap}
+.scroll{overflow-x:auto}
+.sw{display:inline-block;width:.8em;height:.8em;border-radius:2px;margin:0 .3em 0 .15em;vertical-align:-.05em}
+.ln{display:inline-block;width:1.4em;height:3px;border-radius:2px;vertical-align:.25em;margin-right:.3em}
+.ok{font-weight:600}.no{font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){body{font-size:17px}h2{font-size:27px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--muted)}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+.top{padding-top:clamp(36px,7vw,84px)}
+.kicker{font:500 14px "Instrument Sans",sans-serif;color:var(--muted);margin-bottom:14px}
+h1{font-size:clamp(36px,6vw,54px);line-height:1.04;margin:0 0 16px;letter-spacing:-.01em}
+.sub{font-size:21px;line-height:1.45;color:var(--muted);margin:0 0 28px;max-width:640px}
+.vid{position:relative;aspect-ratio:16/9;background:#0e0e10;border-radius:10px;overflow:hidden}
+.vid video,.vid canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.vid video{object-fit:cover}
+.vmsg{position:absolute;left:12px;right:12px;bottom:10px;font:13px "Instrument Sans",sans-serif;color:#fff;text-shadow:0 1px 2px #000;pointer-events:none}
+.vbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.vbar .grow{flex:1 1 auto}
+#hplay{min-width:92px}
+.tl{position:relative;height:112px;margin-top:10px;touch-action:none;cursor:pointer}
+.tl canvas{position:absolute;inset:0;width:100%;height:100%}
+.moments{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;font:14px "Instrument Sans",sans-serif;color:var(--muted)}
+.byline{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px 24px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:16px 20px;margin-top:34px;font:14px/1.45 "Instrument Sans",sans-serif}
+.byline div span{display:block;color:var(--muted);font-size:12.5px;margin-bottom:2px}
+.toc{font:15px/1.9 "Instrument Sans",sans-serif;margin-top:28px}
+.toc ol{margin:6px 0 0;padding-left:22px}
+.toc a{text-decoration:none}.toc a:hover{text-decoration:underline}
+</style>
+<header class="top">
+  <div class="kicker">Camera perception · Optional course homework, ELTE · Project write-up</div>
+  <h1>A lane finder that knows when it is guessing</h1>
+  <p class="sub">From an ordinary road video, my program finds the two lines of the lane the car is driving in and shows where the car sits between them. No neural network, just classical computer vision. On the highway clip both lines are found in 93.6&nbsp;% of the frames, and whenever a line is only remembered instead of seen, the program says so.</p>
+</header>
+<figure class="wide" id="hero">
+  <div class="vid" id="vid">
+    <video id="hv" muted playsinline preload="metadata" poster="img/poster_project.jpg" aria-label="Road video"></video>
+    <canvas id="hc" aria-hidden="true"></canvas>
+    <div class="vmsg" id="vmsg"></div>
+  </div>
+  <div class="vbar">
+    <button id="hplay" aria-label="Play">Play</button>
+    <span class="grow"></span>
+    <span id="clips" style="display:flex;flex-wrap:wrap;gap:8px" role="group" aria-label="Clip">
+      <button class="chip" data-clip="project" aria-pressed="true">Highway</button>
+      <button class="chip" data-clip="challenge" aria-pressed="false">Seam and bridge</button>
+      <button class="chip" data-clip="harder" aria-pressed="false">Forest road</button>
+    </span>
+  </div>
+  <div class="tl" id="tl"><canvas id="tlc" tabindex="0" aria-label="Timeline of the clip: state of each line per frame. Click or use the arrow keys to move."></canvas></div>
+  <div class="moments">Jump to:
+    <button data-m="project:560">Light concrete</button>
+    <button data-m="challenge:136">Under a bridge</button>
+    <button data-m="harder:300">A wrong guess</button>
+    <button data-m="harder:900">A hairpin bend</button>
+  </div>
+  <div class="read" id="hread">Loading the log…</div>
+  <figcaption><b>The result, frame by frame.</b> The real road video, with the lane my program found drawn from its log. <span class="ln" style="background:#2f7dff"></span>Left line, <span class="ln" style="background:#ff3b30"></span>right line. A solid line was seen in this frame (DETECTED); a dashed line was not seen, so the last estimate is carried over (PREDICTED); no line means LOST. The lane turns from green to amber as soon as one line is only remembered. The strip is the whole clip, one column per frame: <span class="sw" style="background:var(--det)"></span>detected, <span class="sw" style="background:var(--pred)"></span>predicted, <span class="sw" style="background:var(--lost)"></span>lost, and the car's offset from the lane centre below. Click the strip to move.</figcaption>
+</figure>
+<div class="byline">
+  <div><span>Author</span>Mohamed El Fellahi</div>
+  <div><span>Course</span>Optional course homework, ELTE</div>
+  <div><span>Data</span>Three Udacity road clips, 1280&nbsp;×&nbsp;720</div>
+  <div><span>Tools</span>Python, OpenCV, NumPy</div>
+  <div><span>Published</span>December 2026</div>
+</div>
+<nav class="toc" aria-label="Contents">
+  <b>Contents</b>
+  <ol>
+    <li><a href="#idea">The idea: keep the car between two stripes</a></li>
+    <li><a href="#birdseye">A bird's-eye view of the road</a></li>
+    <li><a href="#mask">Ridges, not edges: finding the paint</a></li>
+    <li><a href="#search">Finding each line: histogram and sliding windows</a></li>
+    <li><a href="#fit">Fitting a curve to the centre of the paint</a></li>
+    <li><a href="#checks">Does this look like a lane? The checks</a></li>
+    <li><a href="#state">Seen, remembered or lost: state and score</a></li>
+    <li><a href="#position">Where is the car? Position and curve radius</a></li>
+    <li><a href="#results">Results, a failure, and what I learned</a></li>
+    <li><a href="#code">Code map: which function does what</a></li>
+  </ol>
+</nav>
+
+<style>
+.pipe{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:6px}
+.pipe a{display:block;text-decoration:none;background:var(--panel);border-radius:8px;padding:10px 10px 12px;font:13px/1.35 "Instrument Sans",sans-serif;border-top:3px solid var(--rule)}
+.pipe a:hover{border-top-color:var(--ink)}
+.pipe b{display:block;font-size:14px;margin-bottom:3px}
+.pipe span{color:var(--muted)}
+@media(max-width:760px){.pipe{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<h2 id="idea">The idea: keep the car between two stripes</h2>
+<p>When you drive on a highway, you do not measure the whole road. You look at the two painted stripes just ahead of the bonnet and keep the car between them. If a stripe disappears for a moment, under a bridge or on a worn patch, you keep going on memory for a second. But you know that you are going on memory.</p>
+<p>A Lane Keeping Assist starts with the same job, and that job is all this project does: no steering, only looking. For every frame of a forward-facing video, my program answers three questions. Where is the left line of my lane? Where is the right line? Where is the car between them? And a fourth question that matters just as much: how sure am I?</p>
+<p class="note">Colour key used in every figure: <span class="ln" style="background:var(--cL)"></span>blue is the left line and <span class="ln" style="background:var(--cR)"></span>red the right line. <span class="sw" style="background:var(--det)"></span>Green, <span class="sw" style="background:var(--pred)"></span>amber and <span class="sw" style="background:var(--lost)"></span>grey mean DETECTED, PREDICTED and LOST.</p>
+<p>The tools are classical: a perspective transform, a morphological filter, a histogram, a least-squares fit and a small state machine. There is no neural network and no training data. Every step below is shown on real frames, with numbers from the real log.</p>
+<figure class="wide">
+  <div class="pipe">
+    <a href="#birdseye"><b>Bird's-eye view</b><span>flatten the road with a homography</span></a>
+    <a href="#mask"><b>Paint mask</b><span>top-hat ridges, yellow in Lab</span></a>
+    <a href="#search"><b>Find pixels</b><span>histogram, then windows</span></a>
+    <a href="#fit"><b>Fit</b><span>x = ay² + by + c per line</span></a>
+    <a href="#checks"><b>Checks</b><span>one lane wide, parallel</span></a>
+    <a href="#state"><b>State + score</b><span>detected, predicted, lost</span></a>
+    <a href="#position"><b>Position</b><span>offset and curve radius</span></a>
+  </div>
+  <figcaption><b>The pipeline.</b> <code>run.py</code> does these seven steps for every frame, then writes the annotated video, a log with one row per frame and a summary. Click a step to jump to it.</figcaption>
+</figure>
+
+<h2 id="birdseye">A bird's-eye view of the road</h2>
+<p>A camera squeezes the road into a triangle. The two lines of a straight lane meet at one point on the horizon, and things shrink with distance: a painted stripe is 31 pixels wide just above the bonnet but only 4 pixels wide at the far end of my region, roughly 30&nbsp;metres further on. In such a picture I cannot test simple facts like "the two lines are parallel" or "they are one lane apart".</p>
+<p>The road is nearly flat, and a flat plane maps to the image through a <b>homography</b>: a 3&nbsp;×&nbsp;3 matrix <i>M</i> that sends each pixel (<i>x</i>, <i>y</i>) to a new position (<i>x</i>′, <i>y</i>′):</p>
+<div class="tex">$$\begin{bmatrix} u\\ v\\ w\end{bmatrix} = M\begin{bmatrix} x\\ y\\ 1\end{bmatrix},\qquad (x',\,y') = \left(\frac{u}{w},\ \frac{v}{w}\right)$$</div>
+<p>The division by <i>w</i> is what makes far things grow and near things shrink. <i>M</i> only matters up to scale, so it has 8 unknowns, and each pair of matching points gives 2 equations: four corners are enough. I pick a trapezoid on the road that follows the two lane lines on a straight stretch, and send its corners to a rectangle from <i>x</i>&nbsp;=&nbsp;320 to 960. The warped image is the road seen from above.</p>
+<p class="hint">Drag the four corners. When the trapezoid follows the lane lines, both lines come out straight up and land on the two guides.</p>
+<style>
+.bev2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.bev2 .fig{aspect-ratio:16/9}
+#bvsrc{touch-action:none;cursor:grab}
+.bev2 .lab{position:absolute;left:10px;top:8px;font:500 12.5px "Instrument Sans",sans-serif;color:#fff;text-shadow:0 1px 2px #000;pointer-events:none}
+@media(max-width:600px){.bev2{grid-template-columns:minmax(0,1fr)}}
+</style>
+<figure class="wide">
+  <div class="bev2">
+    <div class="fig"><canvas id="bvsrc" aria-label="Road photo with a draggable trapezoid"></canvas><span class="lab">Camera image</span></div>
+    <div class="fig"><canvas id="bvtop" aria-label="The same road warped to a top view"></canvas><span class="lab">Top view (computed in your browser)</span></div>
+  </div>
+  <div class="ctrl">
+    <span role="group" aria-label="Camera" style="display:flex;gap:8px;flex-wrap:wrap"><button class="chip" data-bcam="project" aria-pressed="true">Highway camera</button><button class="chip" data-bcam="challenge" aria-pressed="false">Seam-and-bridge camera</button></span>
+    <button id="bvown">Its own corners</button><button id="bvother">The other camera's corners</button>
+  </div>
+  <div class="read" id="bvread">Loading the road images…</div>
+  <figcaption><b>The perspective transform on real frames.</b> Highway clip frame 297 (the straightest one, picked by my calibration script) and seam-and-bridge clip frame 261. The guides in the top view are at <i>x</i>&nbsp;=&nbsp;320 and 960, where the lines should land.</figcaption>
+</figure>
+<p>In the top view a lane marking keeps the same width at every distance (25 to 45&nbsp;pixels here), and a straight lane is two vertical lines about 640&nbsp;pixels apart. Every later step uses this. One filter size works near and far. "Parallel" and "one lane apart" become simple pixel tests. And a curved line becomes a smooth function <i>x</i>(<i>y</i>).</p>
+<h3>One camera, one transform</h3>
+<p class="note">Where is the car? I assume the camera sits on the car's centre line, so the car is image column 640 at the bottom of the trapezoid. Pushed through <i>M</i>, that is column 582 in the top view of the highway camera, not 640, because its trapezoid is not symmetric.</p>
+<p>The three clips were filmed with the camera at different heights and angles. Press <i>The other camera's corners</i> above: with the highway camera's trapezoid, the lines of the seam-and-bridge clip are no longer parallel in the top view, and every later check would reject correct lines. So each camera gets its own trapezoid.</p>
+<p>For the first two clips my script <code>calibrate.py</code> finds it. It looks at every third of the first 300 frames, finds both lines in the top view, and keeps the frame where the two fitted curves bend the least. Then it maps that frame's line pixels back into the photo, fits a straight line to each, and puts the trapezoid's corners on those lines. It repeats this three times so the result settles. The forest-road clip never goes straight, so I set its trapezoid by hand.</p>
+<details><summary>Show the code: Warper (masks.py) and the core of calibrate.py</summary><pre><code data-src="code-warper"></code></pre></details>
+
+<h2 id="mask">Ridges, not edges: finding the paint</h2>
+<p>Next I need the paint. The usual first idea is an edge detector such as Sobel, which marks the places where the brightness changes fast. A lane marking has two edges, so it is found. But a pavement seam, a patch of new asphalt and the border of a shadow are edges too, and the seam-and-bridge clip is full of them.</p>
+<p>The difference is the shape. A marking is a <b>ridge</b>: a narrow stripe that is brighter than the road on both sides. A seam or a shadow border is a <b>step</b>: darker on one side, brighter on the other. A morphological filter called the <b>top-hat</b> answers exactly the question "what is narrower and brighter than its surroundings?"</p>
+<div class="tex">$$\gamma_B(L) = \delta_B\big(\varepsilon_B(L)\big), \qquad T = L - \gamma_B(L)$$</div>
+<p>Here <i>L</i> is the lightness of each pixel (the L channel of the HLS colour space) and <i>B</i> is a flat window 61&nbsp;pixels wide and 1&nbsp;pixel tall. The erosion ε replaces each pixel with the darkest value in the window around it; the dilation δ then takes the brightest. Together they form the <b>opening</b> γ, which removes every bright structure narrower than the window and keeps the road around it. Subtract the opening from the original, and only the narrow bright parts are left: the top-hat <i>T</i>.</p>
+<p class="hint">One real row of the top view: seam-and-bridge clip, frame 30, row 588. Change the window width, and switch to the yellow channel.</p>
+<style>#rowfig{height:400px}@media(max-width:600px){#rowfig{height:370px}}</style>
+<figure class="wide">
+  <div class="fig" id="rowfig"><canvas id="rowc" aria-label="Signals along one image row"></canvas></div>
+  <div class="ctrl">
+    <span role="group" aria-label="Channel" style="display:flex;gap:8px;flex-wrap:wrap"><button class="chip" data-ch="L" aria-pressed="true">Lightness L (white paint)</button><button class="chip" data-ch="b" aria-pressed="false">Yellowness b (yellow paint)</button></span>
+    <label>Window width <input type="range" id="rowk" min="3" max="151" step="2" value="61"><output id="rowko">61 px</output></label>
+  </div>
+  <div class="read" id="rowread">Loading the row…</div>
+  <figcaption><b>One row, two detectors.</b> Top: the top view around the row (the thin line marks it). Then the signal and its opening, the top-hat with its threshold, and Sobel <i>x</i> with its threshold. The thick bars under a curve mark where it crosses its threshold. The top-hat finds the white dash and nothing else; Sobel also fires on the crack and on both edges of the tar seam.</figcaption>
+</figure>
+<p>The window has to be wider than a marking and narrower than anything I want to ignore. On this row the dash needs a window of at least 19&nbsp;pixels, and 23 to catch all of it; with a narrower window the dash counts as "wide" and the opening keeps it. A much wider window would start to let wide bright patches through as ridges. I use 61&nbsp;pixels: more than twice a marking, much less than a lane.</p>
+<p class="note">The white threshold adapts to the frame: max(28, 0.35 × the frame's 99.7th percentile of <i>T</i>). In this frame that percentile is 52, so the fixed 28 wins. A 3&nbsp;×&nbsp;3 opening on the final mask then removes single-pixel specks.</p>
+<p>Yellow paint needs a second channel. On light concrete, faded yellow is barely brighter than the road: on this row <i>L</i> rises from 118 to 143, which is less than the threshold. But it is clearly more yellow. In the <b>b channel of the Lab colour space</b> (the yellow–blue axis) it reaches 172, against about 130 for the concrete. So yellow paint is a top-hat ridge in <i>b</i> above 12, with a yellowish hue. Switch the figure to <i>b</i> to see it.</p>
+<p>The same comparison on the whole top view:</p>
+<p class="hint">Drag the divider, or use the slider.</p>
+<style>
+.wipe{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:#0e0e10;touch-action:none;cursor:ew-resize;user-select:none}
+.wipe img{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.wbar{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.35);pointer-events:none}
+.wbar::after{content:"";position:absolute;top:50%;left:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.wtag{position:absolute;top:8px;font:500 12.5px "Instrument Sans",sans-serif;color:#fff;background:rgba(0,0,0,.55);padding:3px 8px;border-radius:5px;pointer-events:none}
+</style>
+<figure class="wide">
+  <div class="wipe" id="wipe" tabindex="0" aria-label="Comparison: Sobel edges on the left of the divider, the top-hat mask on the right. Arrow keys move the divider.">
+    <img id="wa" alt="Top view with Sobel edges drawn in white" src="img/c280_sobel.jpg">
+    <img id="wb" alt="Top view with the top-hat mask drawn in white and yellow" src="img/c280_tophat.jpg">
+    <div class="wbar" id="wbar" style="left:50%"></div>
+    <span class="wtag" style="left:10px">Sobel x edges (not used)</span><span class="wtag" style="right:10px">Top-hat mask (used)</span>
+  </div>
+  <div class="ctrl">
+    <span role="group" aria-label="Frame" style="display:flex;gap:8px;flex-wrap:wrap"><button class="chip" data-wf="280" aria-pressed="true">Frame 280: a light/dark step</button><button class="chip" data-wf="30" aria-pressed="false">Frame 30: a crack and a tar seam</button></span>
+    <label>Divider <input type="range" id="wpos" min="0" max="100" value="50"><output id="wposo">50 %</output></label>
+  </div>
+  <div class="read" id="wread"></div>
+  <figcaption><b>The whole top view, both detectors</b> (seam-and-bridge clip). Left of the divider: pixels where Sobel <i>x</i> on lightness is above 35. Right: the mask my program uses, white ridges plus <span class="sw" style="background:#ffd600"></span>yellow paint. Sobel follows every seam; the top-hat keeps the paint.</figcaption>
+</figure>
+<details><summary>Show the code: lane_masks (masks.py)</summary><pre><code data-src="code-mask"></code></pre></details>
+
+<h2 id="search">Finding each line: histogram and sliding windows</h2>
+<p>The mask still has more than my two lines: markings of other lanes, arrows, the odd bright spot. I need the pixels that belong to the left and the right line of my lane.</p>
+<p>In the first frame, or after a line was lost, I add up the mask down each column of the lower half of the top view. The two lines show up as two peaks. The strongest peak left of the car is where the left line starts; the strongest peak right of the car is where the right line starts:</p>
+<div class="tex">$$h(x) = \sum_{y=360}^{719} m(x, y), \quad \text{smoothed over 21 px}$$</div>
+<p>Here <i>m</i>(<i>x</i>, <i>y</i>) is 1 where the mask has paint and 0 elsewhere. From each start I follow the line up the image with 9 stacked <b>windows</b>, each 80&nbsp;pixels tall and 160&nbsp;wide. A window collects the mask pixels inside it. If it holds at least 40, the next window is centred on their mean <i>x</i>; if not (a gap between two dashes), the next window keeps the same <i>x</i>.</p>
+<p class="hint">Press <i>Next window</i>, or <i>Run</i>.</p>
+<style>#wmfig{aspect-ratio:16/9}#whfig{height:110px;margin-top:6px}</style>
+<figure class="wide">
+  <div class="fig" id="wmfig"><canvas id="wm" aria-label="The mask in the top view with the search windows"></canvas></div>
+  <div class="fig" id="whfig"><canvas id="wh" aria-label="Column histogram of the lower half of the mask"></canvas></div>
+  <div class="ctrl"><button id="wnext">Next window</button><button id="wrun">Run</button><button id="wreset">Reset</button><button class="chip" id="wprior" aria-pressed="false">Next frame: prior band</button></div>
+  <div class="read" id="wread2">Loading the mask…</div>
+  <figcaption><b>Histogram and sliding windows on the highway clip, frame 100.</b> Top: the mask in the top view; pixels a window has collected turn blue or red. A solid window held at least 40 pixels. Bottom: the column histogram of the lower half, with the two search ranges, which overlap 60&nbsp;pixels on each side of the car.</figcaption>
+</figure>
+<p class="note">After a short loss, the fresh search may only look within ±35&nbsp;% of a lane width (±210&nbsp;px) of where the line was, or where the other line says it should be. Without this, one bad frame could make the drawing jump to the next lane's marking.</p>
+<p>In every later frame there is a much cheaper way. I keep only the mask pixels within ±70&nbsp;pixels of the curve from the frame before: the <b>prior band</b>. It is fast, and it cannot jump to a marking in the next lane. The windows come back only when the band finds too little paint.</p>
+<details><summary>Show the code: find_base, sliding_windows, search_prior (search.py)</summary><pre><code data-src="code-search"></code></pre></details>
+
+<h2 id="fit">Fitting a curve to the centre of the paint</h2>
+<p>Each line becomes a curve in the top view. I write <i>x</i> as a function of <i>y</i>, because the lines run almost straight up the image, so there is one <i>x</i> for every row:</p>
+<div class="tex">$$x(y) = a\,y^2 + b\,y + c$$</div>
+<p><i>a</i> is how much the line bends, <i>b</i> how much it leans, and <i>c</i> where it is at the top of the view (<i>y</i>&nbsp;=&nbsp;0 is the far end). I find <i>a</i>, <i>b</i> and <i>c</i> by least squares. The detail that matters is <i>what</i> I fit them to.</p>
+<p>A painted line in the top view is 20 to 45&nbsp;pixels wide. If I fit the curve to every pixel, even a perfect curve through the middle of the paint has an error: for a stripe <i>w</i> pixels wide, the pixels spread around its centre with a standard deviation of <i>w</i>/√12. The residual would then measure the width of the paint, not the shape of the line. So I first take the centre of the paint in each row, and fit the curve to those centres, each weighted by √(pixels in the row).</p>
+<p class="hint">Switch between the two ways of measuring the error, and between the two lines.</p>
+<style>#fitfig{height:360px}</style>
+<figure>
+  <div class="fig" id="fitfig"><canvas id="fitc" aria-label="Residuals of the fitted curve, row by row"></canvas></div>
+  <div class="ctrl">
+    <span role="group" aria-label="Residual" style="display:flex;gap:8px;flex-wrap:wrap"><button class="chip" data-fm="all" aria-pressed="true">Every pixel</button><button class="chip" data-fm="row" aria-pressed="false">Row centres</button></span>
+    <span role="group" aria-label="Line" style="display:flex;gap:8px;flex-wrap:wrap"><button class="chip" data-fs="l" aria-pressed="true">Left: solid yellow</button><button class="chip" data-fs="r" aria-pressed="false">Right: dashed white</button></span>
+  </div>
+  <div class="read" id="fitread">Loading the pixels…</div>
+  <figcaption><b>Residuals on real pixels</b> (highway clip, frame 100, the pixels found by the windows above). Each grey bar is the paint in one row, drawn as its horizontal distance from the fitted curve, which is the vertical line at 0. The two thin lines mark ± one RMS.</figcaption>
+</figure>
+<p>Something surprised me when I worked this out. With these weights, both ways give exactly the same curve: the row-centre fit only changes how the error is <i>measured</i>. That matters, because the error feeds the checks and the score in the next two sections. With the every-pixel error, the perfect yellow line in this frame would get a fit score of only 0.49, just for being wide.</p>
+<p>Each candidate line is then described by three numbers: how many pixels support it, its <b>coverage</b> (the share of the 9 horizontal bands that hold more than 30 of its pixels), and its RMS residual.</p>
+<details><summary>Show the code: polyfit (search.py)</summary><pre><code data-src="code-fit"></code></pre></details>
+
+<h2 id="checks">Does this look like a lane? The checks</h2>
+<p>A curve through some pixels is not yet a lane line. Each candidate must first pass three checks on its own: at least 250 pixels, paint in at least 22&nbsp;% of the bands (2 of 9, so a dashed line passes), and an RMS residual of at most 25&nbsp;pixels.</p>
+<p>Then the two lines must make sense <b>as a pair</b>. In the top view that is easy to test. I measure the lane width <i>w</i>(<i>y</i>)&nbsp;=&nbsp;<i>x</i><sub>R</sub>(<i>y</i>)&nbsp;−&nbsp;<i>x</i><sub>L</sub>(<i>y</i>) at 12 rows from top to bottom, and ask three questions. Is the right line always right of the left one? Is the lane between 0.65 and 1.35 times its usual width of 600&nbsp;pixels at every row? And are the lines roughly parallel?</p>
+<div class="tex">$$\text{spread} = \frac{\max_y w(y) - \min_y w(y)}{\operatorname{mean}_y w(y)} \;\le\; 0.30$$</div>
+<p class="hint">Move and swing the right line. The 12 ticks are the rows where the code measures the width.</p>
+<style>#pairfig{aspect-ratio:16/9}</style>
+<figure class="wide">
+  <div class="fig" id="pairfig"><canvas id="pairc" aria-label="Top view with the left line and a movable right line"></canvas></div>
+  <div class="ctrl">
+    <label>Move sideways <input type="range" id="pairs" min="-420" max="300" step="5" value="0"><output id="pairso">0 px</output></label>
+    <label>Swing the far end <input type="range" id="pairw" min="-500" max="500" step="5" value="0"><output id="pairwo">0 px</output></label>
+  </div>
+  <div class="ctrl"><button data-pp="0,0">The real fit</button><button data-pp="-240,0">Too narrow</button><button data-pp="0,-470">Crossing</button><button data-pp="0,230">Not parallel</button></div>
+  <div class="read" id="pairread"></div>
+  <figcaption><b>The pair checks on the real left line</b> (highway clip, frame 100, top view). The right line starts at its real fit; the sliders move it. A tick turns amber where the width at that row is out of range. The verdict below uses the same words as the log.</figcaption>
+</figure>
+<p>If both lines pass on their own but fail as a pair, the one with the higher score is kept and the other is rejected with the pair's reason. If only one line has a new candidate, it is checked against the other line's last estimate.</p>
+<h3>Tolerances from measurements</h3>
+<p>Why 0.30 and not 0.10? The top view assumes a flat road at the angle of the calibration frame. When the road starts to climb or the car pitches, even correct lines stop being parallel in the top view. I measured how far this goes on the highway clip:</p>
+<p class="hint">Move along the chart to read single frames.</p>
+<style>#spfig{height:250px;touch-action:pan-y}</style>
+<figure class="wide">
+  <div class="fig" id="spfig"><canvas id="spc" aria-label="Width spread of the two candidate lines in every frame of the highway clip"></canvas></div>
+  <div class="read" id="spread"></div>
+  <figcaption><b>Width spread of the two candidate lines, every frame of the highway clip</b> (1,260 frames). The horizontal line is the limit, 0.30.</figcaption>
+</figure>
+<p>For most of the first 30 seconds the spread stays below 0.15, with a median of 0.07; it only jumps on the light concrete at 22 to 24&nbsp;s. After 30&nbsp;s the slope of the road changes, the median rises to 0.18, and lines that I checked by eye to be correct reach 0.25 to 0.31. Only 4 of the 1,260 frames go above 0.30, so a limit of 0.30 keeps almost all correct pairs. On this clip almost all rejections (96 of 104) come from the width check instead: on the light concrete at 22 to 24&nbsp;s and 40 to 41&nbsp;s, and on the sloping second half, where the pair is no longer one lane wide at every row.</p>
+<details><summary>Show the code: _basic_ok and _pair_ok (tracker.py)</summary><pre><code data-src="code-checks"></code></pre></details>
+
+<h2 id="state">Seen, remembered or lost: state and score</h2>
+<p>Every candidate that passes the checks also gets a <b>score</b> between 0 and 1. It is the product of four factors, each between 0 and 1:</p>
+<div class="tex">$$s = \underbrace{\sqrt{\min\!\left(1, \tfrac{n}{1500}\right)}}_{\text{support}} \cdot \underbrace{\min\!\left(1, \tfrac{\text{cov}}{0.5}\right)}_{\text{coverage}} \cdot \underbrace{e^{-(\text{rms}/15)^2}}_{\text{fit}} \cdot \underbrace{e^{-(d/40)^2}}_{\text{consistency}}$$</div>
+<p><i>n</i> is the number of pixels, cov the coverage, rms the residual from the fit, and <i>d</i> the mean horizontal distance, over the 12 test rows, between the new curve and the line's last estimate. A brand-new line with no history gets a consistency of 0.8. A candidate scoring below 0.30 is not accepted.</p>
+<p>It is a product on purpose: one clearly bad factor pulls the whole score down, however good the others are. And it is a <b>heuristic score, not a probability</b>. 0.9 does not mean "right 90&nbsp;% of the time". There is no ground truth for these clips to calibrate it against.</p>
+<p class="hint">Move the sliders, or load a real case from the log.</p>
+<style>
+.sc{font:14px "Instrument Sans",sans-serif}
+.srow{display:grid;grid-template-columns:7.2em minmax(0,1fr) 5.6em minmax(0,1fr) 3em;gap:6px 12px;align-items:center;margin-bottom:6px}
+.sc .bar{height:12px;border-radius:0 4px 4px 0;background:var(--rule);position:relative;overflow:hidden}
+.sc .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--ink);border-radius:0 4px 4px 0}
+.sc output{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+.sc .v{font-variant-numeric:tabular-nums;color:var(--muted);text-align:right}
+.tot{display:grid;grid-template-columns:7.2em minmax(0,1fr) 3em;gap:12px;align-items:center;margin-top:14px;font:600 14px "Instrument Sans",sans-serif}
+.tot .bar{height:22px;border-radius:0 4px 4px 0;background:var(--rule);position:relative}
+.tot .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:0 4px 4px 0}
+.tot .bar b{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink);left:30%}
+@media(max-width:600px){.srow{grid-template-columns:6.2em minmax(0,1fr) 4.6em;margin-bottom:12px}.srow .bar{grid-column:1/3}.srow .v{grid-column:3}}
+</style>
+<figure>
+  <div class="sc" id="sc">
+    <div class="srow"><span>Pixels <i>n</i></span><input type="range" id="sn" min="0" max="3000" step="10" value="1500" aria-label="Pixels"><output id="sno"></output><div class="bar"><i id="sbn"></i></div><span class="v" id="svn"></span></div>
+    <div class="srow"><span>Coverage</span><input type="range" id="scv" min="0" max="9" step="1" value="5" aria-label="Bands with paint"><output id="scvo"></output><div class="bar"><i id="sbc"></i></div><span class="v" id="svc"></span></div>
+    <div class="srow"><span>RMS</span><input type="range" id="sr" min="0" max="40" step="0.1" value="5" aria-label="RMS residual"><output id="sro"></output><div class="bar"><i id="sbr"></i></div><span class="v" id="svr"></span></div>
+    <div class="srow"><span>Shift <i>d</i></span><input type="range" id="sd" min="0" max="150" step="0.5" value="10" aria-label="Shift from the last estimate"><output id="sdo"></output><div class="bar"><i id="sbd"></i></div><span class="v" id="svd"></span></div>
+  </div>
+  <div class="tot"><span>Score</span><div class="bar"><i id="sbt"></i><b title="threshold 0.30"></b></div><span id="svt" style="text-align:right"></span></div>
+  <div class="ctrl" id="spre"></div>
+  <div class="read" id="sread"></div>
+  <figcaption><b>The score of one candidate line.</b> Each bar is one factor; the score is their product. The vertical mark on the score bar is the threshold, 0.30. The buttons load real candidates from the logs, with all four inputs as the code measured them.</figcaption>
+</figure>
+<h3>Three states for each line</h3>
+<p>Each line, left and right, has its own state, and the drawing never lets a guess look like a detection:</p>
+<ul>
+  <li><span class="sw" style="background:var(--det)"></span><b>DETECTED</b>: a new candidate passed every check in this frame. Drawn as a solid line, with its score.</li>
+  <li><span class="sw" style="background:var(--pred)"></span><b>PREDICTED</b>: no acceptable candidate, so the last estimate is carried over, for at most 12 frames (about half a second). Drawn dashed and faded, with the number of frames and the reason. Its shown score shrinks by 15&nbsp;% per frame.</li>
+  <li><span class="sw" style="background:var(--lost)"></span><b>LOST</b>: no acceptable candidate for more than 12 frames. Nothing is drawn.</li>
+</ul>
+<p>Accepted curves are smoothed over time, so that one noisy frame cannot shake the drawing: the new estimate is 0.45 × the new fit + 0.55 × the previous estimate.</p>
+<p class="hint">Move along the chart: the car drives into the shadow of a bridge.</p>
+<style>#brfig{height:300px;touch-action:pan-y}</style>
+<figure class="wide">
+  <div class="fig" id="brfig"><canvas id="brc" aria-label="Score and state of both lines while the car drives under a bridge"></canvas></div>
+  <div class="ctrl"><button id="brwatch">Watch this in the video at the top</button></div>
+  <div class="read" id="brread"></div>
+  <figcaption><b>Under the bridge, from the log</b> (seam-and-bridge clip, frames 112 to 168, 3.7 to 5.6&nbsp;s). The line is the shown score of each side; the background is its state. In the shadow the left line's score falls by 15&nbsp;% per frame for 12 frames, then the line is LOST for 9 frames.</figcaption>
+</figure>
+<p class="note">Why only 12 frames? A remembered line bridges a missing dash, but its error grows with every frame. At 100&nbsp;km/h a car drives about 13&nbsp;m in 12 frames (0.48&nbsp;s).</p>
+<p>This is the behaviour I wanted. At frame 129 the left line's candidates fail, so its last estimate is carried: 0.505 × 0.85<sup>12</sup>&nbsp;=&nbsp;0.072 after 12 frames. Then it becomes LOST, nothing is drawn, and the position becomes "lane unknown". At frame 150 the paint is back and the line is found again in one frame.</p>
+<details><summary>Show the code: _score, the state update and display_conf (tracker.py)</summary><pre><code data-src="code-state"></code></pre></details>
+
+<h2 id="position">Where is the car? Position and curve radius</h2>
+<p>With both lines known at the bottom row of the top view, closest to the car, the car's position in the lane is one fraction:</p>
+<div class="tex">$$\text{offset} = \frac{x_{\text{car}} - \tfrac12\,(x_L + x_R)}{x_R - x_L}$$</div>
+<p><i>x</i><sub>car</sub> is the car's column in the top view, and <i>x</i><sub>L</sub>, <i>x</i><sub>R</sub> are the two lines at the bottom row. 0 is the middle of the lane, +0.5 the right line, −0.5 the left line. Below 10&nbsp;% the car is <i>centred</i>; below 25&nbsp;% it is <i>shifted</i> left or right; above that it is <i>close to a line</i>. The 25&nbsp;% is not arbitrary: a car 1.8&nbsp;m wide in a lane 3.7&nbsp;m wide touches a line when its centre is 0.95&nbsp;m off, which is 26&nbsp;% of the lane.</p>
+<p class="hint">Slide the car across the lane.</p>
+<style>#posfig{height:190px}#offfig{height:230px;margin-top:10px}</style>
+<figure class="wide">
+  <div class="fig" id="posfig"><svg id="poss" role="img" aria-label="A car in a 3.7 m lane, seen from above"></svg></div>
+  <div class="ctrl"><label>Offset <input type="range" id="poso" min="-50" max="50" step="0.5" value="-7.5"><output id="posoo"></output></label></div>
+  <div class="fig" id="offfig"><canvas id="offc" aria-label="Distribution of the measured offset in the three clips"></canvas></div>
+  <div class="read" id="posread"></div>
+  <figcaption><b>Top: the position classes for a 1.8&nbsp;m car in a 3.7&nbsp;m lane.</b> <b>Bottom: the offset my program measured in every frame of each clip</b>, in steps of 1&nbsp;%. The small triangle marks the clip's mean.</figcaption>
+</figure>
+<p>On the highway clip the car stays between −15.2&nbsp;% and +1.0&nbsp;%, with a mean of −7.5&nbsp;%: a little left of the centre. Part of that may be the camera rather than the driver. In the calibration frame the lane centre is already 9&nbsp;% right of image column 640, so the camera may not sit exactly on the car's centre line.</p>
+<p>The position counts as <b>certain</b> only when both lines are DETECTED. If one is carried over, the same number is shown, but the lane turns amber and the text says <i>uncertain</i>.</p>
+<h3>Curve radius</h3>
+<p>The bend <i>a</i> of the curves also gives the radius of the road. First I convert the curve to metres with two assumptions: a lane is 3.7&nbsp;m wide, and the 720 rows of the top view cover about 30&nbsp;m. With <i>A</i> and <i>B</i> the curve's <i>a</i> and <i>b</i> in metres, the radius at the car is</p>
+<div class="tex">$$R = \frac{\big(1 + (2Ay + B)^2\big)^{3/2}}{\lvert 2A \rvert}$$</div>
+<p>Both scales are assumptions, so the radius is only approximate, and the overlay says so. The sign of <i>A</i> tells the direction of the bend.</p>
+<details><summary>Show the code: summary and _update_curvature (tracker.py)</summary><pre><code data-src="code-pos"></code></pre></details>
+
+<h2 id="results">Results, a failure, and what I learned</h2>
+<p>I ran the program on the three sample clips of Udacity's <i>Advanced Lane Lines</i> project. All numbers come from my run's <code>summary.json</code> and per-frame log.</p>
+<div class="scroll"><table class="stack">
+  <thead><tr><th></th><th class="n">Highway</th><th class="n">Seam and bridge</th><th class="n">Forest road</th></tr></thead>
+  <tbody>
+    <tr><td>Scene</td><td data-l="Highway" class="n">sunny, light concrete</td><td data-l="Seam and bridge" class="n">seam, shadows, bridge</td><td data-l="Forest road" class="n">hairpins, glare</td></tr>
+    <tr><td>Frames</td><td data-l="Highway" class="n">1,260 (50.4 s)</td><td data-l="Seam and bridge" class="n">484 (16.1 s)</td><td data-l="Forest road" class="n">1,199 (48.0 s)</td></tr>
+    <tr><td><b>Both lines DETECTED</b></td><td data-l="Highway" class="n"><b>93.6 %</b></td><td data-l="Seam and bridge" class="n"><b>86.0 %</b></td><td data-l="Forest road" class="n"><b>28.6 %</b></td></tr>
+    <tr><td>Position available</td><td data-l="Highway" class="n">99.8 %</td><td data-l="Seam and bridge" class="n">98.1 %</td><td data-l="Forest road" class="n">57.9 %</td></tr>
+    <tr><td>Left line D / P / L</td><td data-l="Highway" class="n">94.7 / 5.1 / 0.2 %</td><td data-l="Seam and bridge" class="n">94.2 / 3.9 / 1.9 %</td><td data-l="Forest road" class="n">58.2 / 22.1 / 19.7 %</td></tr>
+    <tr><td>Right line D / P / L</td><td data-l="Highway" class="n">97.1 / 2.9 / 0.0 %</td><td data-l="Seam and bridge" class="n">88.4 / 11.6 / 0.0 %</td><td data-l="Forest road" class="n">46.9 / 26.7 / 26.4 %</td></tr>
+    <tr><td>Mean score when detected (L / R)</td><td data-l="Highway" class="n">0.914 / 0.924</td><td data-l="Seam and bridge" class="n">0.954 / 0.852</td><td data-l="Forest road" class="n">0.797 / 0.714</td></tr>
+    <tr><td>Longest gap without detection (L / R)</td><td data-l="Highway" class="n">15 / 10 frames</td><td data-l="Seam and bridge" class="n">21 / 10 frames</td><td data-l="Forest road" class="n">63 / 92 frames</td></tr>
+    <tr><td>Lane width when both detected</td><td data-l="Highway" class="n">631 ± 12 px</td><td data-l="Seam and bridge" class="n">591 ± 36 px</td><td data-l="Forest road" class="n">677 ± 60 px</td></tr>
+    <tr><td>Time per frame</td><td data-l="Highway" class="n">111 ms</td><td data-l="Seam and bridge" class="n">107 ms</td><td data-l="Forest road" class="n">123 ms</td></tr>
+  </tbody>
+</table></div>
+<p style="margin-top:16px">D / P / L = DETECTED / PREDICTED / LOST. The time includes drawing both output videos, in pure Python. These are <b>not accuracy figures</b>. There is no ground truth for these clips, so the numbers say how often the program commits to an answer and how stable the answer is. I checked that the answers are right by looking at stills and at a diagnostic video that shows every stage side by side. The steady lane width on the highway (±&nbsp;1.9&nbsp;%) is the best internal check I have: a wrong line would show up as a jump in width.</p>
+<p>Why was a line not accepted? Every frame where a side is not DETECTED has a reason in the log:</p>
+<div class="scroll"><table class="stack">
+  <thead><tr><th>Reason</th><th class="n">Highway</th><th class="n">Seam and bridge</th><th class="n">Forest road</th></tr></thead>
+  <tbody>
+    <tr><td>lane width out of range</td><td data-l="Highway" class="n">96</td><td data-l="Seam and bridge" class="n">2</td><td data-l="Forest road" class="n">259</td></tr>
+    <tr><td>low confidence (score below 0.30)</td><td data-l="Highway" class="n">8</td><td data-l="Seam and bridge" class="n">41</td><td data-l="Forest road" class="n">607</td></tr>
+    <tr><td>no marking pixels</td><td data-l="Highway" class="n">0</td><td data-l="Seam and bridge" class="n">22</td><td data-l="Forest road" class="n">26</td></tr>
+    <tr><td>boundaries not parallel</td><td data-l="Highway" class="n">0</td><td data-l="Seam and bridge" class="n">10</td><td data-l="Forest road" class="n">137</td></tr>
+    <tr><td>poor fit (RMS above 25 px)</td><td data-l="Highway" class="n">0</td><td data-l="Seam and bridge" class="n">0</td><td data-l="Forest road" class="n">80</td></tr>
+    <tr><td>too few pixels or short support</td><td data-l="Highway" class="n">0</td><td data-l="Seam and bridge" class="n">9</td><td data-l="Forest road" class="n">0</td></tr>
+    <tr><td>boundaries cross</td><td data-l="Highway" class="n">0</td><td data-l="Seam and bridge" class="n">0</td><td data-l="Forest road" class="n">29</td></tr>
+    <tr><td><b>Side-frames not detected</b></td><td data-l="Highway" class="n"><b>104</b></td><td data-l="Seam and bridge" class="n"><b>84</b></td><td data-l="Forest road" class="n"><b>1,138</b></td></tr>
+  </tbody>
+</table></div>
+<p style="margin-top:16px">On the highway, almost every rejection is the width check, on the light concrete sections where the pair is no longer one lane wide at every row. Under the bridge the paint simply disappears. On the forest road every check fires.</p>
+<h3>The failure: a confident-looking wrong guess</h3>
+<style>.fail{display:grid;grid-template-columns:minmax(0,1.78fr) minmax(0,1fr);gap:12px;align-items:start}.fail img{width:100%;border-radius:8px;display:block}@media(max-width:600px){.fail{grid-template-columns:minmax(0,1fr)}}</style>
+<figure class="wide">
+  <div class="fail">
+    <img src="img/fail_h300.jpg" alt="Forest road frame with a dashed red right line drawn off the paint, over the verge" loading="lazy">
+    <img src="img/fail_h300_bev.jpg" alt="Top view of the same frame: the right line's pixels spread over the verge" loading="lazy">
+  </div>
+  <figcaption><b>Forest road, frame 300 (12&nbsp;s), my program's own output.</b> Left: the overlay. Right: the top view from the diagnostic video, with the pixels each line collected (blue, red) and the curves (yellow). The right line is PREDICTED (score 0.39 after 1 frame; this frame's candidate scored 0.16), and the carried curve bends away from the white edge line onto the dry verge.</figcaption>
+</figure>
+<p>The forest road is outside what I designed for: sharp bends, sun and deep shade, glare and reflections of the dashboard in the windscreen. Mostly the program says so: a line is PREDICTED or LOST in most of the clip, and the position is unknown in 42&nbsp;% of the frames. But frame 300 shows the weak spot of carrying a line over. The last estimate was already slightly wrong, the verge is bright and textured, and for up to half a second the dashed red line sits over the verge instead of the paint. It is dashed and labelled PREDICTED, so it is not shown as a detection. It is still visibly wrong, and a steering controller that trusted it would steer towards the verge.</p>
+<p>A better fix would need more than image processing: the car's speed and yaw rate to predict where a line should move, or a map. On the hairpins the line simply leaves the top view sideways; there, a wider or curved region of interest would help.</p>
+<h3>Where it works</h3>
+<div class="scroll"><table class="stack">
+  <thead><tr><th>Zone</th><th>Conditions</th><th>What happens</th></tr></thead>
+  <tbody>
+    <tr><td><span class="sw" style="background:var(--det)"></span><b>Works</b></td><td data-l="Conditions">Marked roads with clear white or yellow lines, gentle curves (radius above a few hundred metres), daylight, moderate shadows, light and dark pavement, a camera calibrated with <code>calibrate.py</code>, no lane change</td><td data-l="What happens">Both lines detected in 86 to 94&nbsp;% of the frames, short gaps, steady lane width</td></tr>
+    <tr><td><span class="sw" style="background:var(--pred)"></span><b>Degrades, but says so</b></td><td data-l="Conditions">Deep shadow under a bridge (seam-and-bridge, 4.3 to 5&nbsp;s); white paint on light concrete (highway, 22 to 24&nbsp;s and 40 to 41&nbsp;s); a changing road slope (highway, from 30&nbsp;s)</td><td data-l="What happens">PREDICTED lines, amber lane, position "uncertain"; now and then a short LOST</td></tr>
+    <tr><td><span class="sw" style="background:var(--lost)"></span><b>Outside</b></td><td data-l="Conditions">Hairpin bends, glare and reflections, no straight stretch to calibrate on. Not tested: lane changes (left and right would swap), exits and merges, night, rain</td><td data-l="What happens">LOST lines, or for up to half a second a slightly wrong carried line</td></tr>
+  </tbody>
+</table></div>
+<h3>What I learned</h3>
+<ul>
+  <li>Choose the space where the problem is simple. In the top view, "parallel" and "one lane wide" are one-line tests; in the camera image they are hard.</li>
+  <li>Ask what a feature <i>looks like</i>, not where it changes. A marking is a ridge; an edge detector cannot tell it from a seam, but a top-hat can.</li>
+  <li>Measure the error you mean. Fitting every pixel measured the width of the paint; fitting the row centres measures the shape of the line.</li>
+  <li>Set tolerances from data. The parallel limit of 0.30 comes from what correct lines actually do on a sloping road.</li>
+  <li>An honest "I don't know" is part of the output. The state machine and the drawing matter as much as the detector: a remembered line must never look like a seen one.</li>
+</ul>
+
+<h2 id="code">Code map: which function does what</h2>
+<p>Run it on a clip, and calibrate a new camera:</p>
+<pre><code>pip install numpy opencv-python matplotlib       # ffmpeg optional, for browser-ready video
+python run.py videos/project_video.mp4 --diag --out outputs/project
+python calibrate.py videos/challenge_video.mp4 --camera challenge --top 500 --bottom 690</code></pre>
+<p style="margin-top:14px"><code>--diag</code> also writes the six-panel diagnostic video, and <code>--snap 100,560</code> saves the stages of those frames as images.</p>
+<div class="scroll" style="margin-top:20px"><table class="stack">
+  <thead><tr><th>Step</th><th>Function</th><th>Section</th></tr></thead>
+  <tbody>
+    <tr><td>Parameters, with the reason for each value</td><td data-l="Function"><code>Params</code>, <code>CAMERAS</code> in config.py</td><td data-l="Section"><a href="#birdseye">Bird's-eye view</a></td></tr>
+    <tr><td>Perspective transform, car column</td><td data-l="Function"><code>Warper</code> in masks.py</td><td data-l="Section"><a href="#birdseye">Bird's-eye view</a></td></tr>
+    <tr><td>Find a camera's trapezoid</td><td data-l="Function"><code>lines_in_frame</code>, <code>main</code> in calibrate.py</td><td data-l="Section"><a href="#birdseye">Bird's-eye view</a></td></tr>
+    <tr><td>White and yellow paint mask</td><td data-l="Function"><code>lane_masks</code> in masks.py</td><td data-l="Section"><a href="#mask">Ridges, not edges</a></td></tr>
+    <tr><td>Histogram, windows, prior band</td><td data-l="Function"><code>find_base</code>, <code>sliding_windows</code>, <code>search_prior</code> in search.py</td><td data-l="Section"><a href="#search">Finding each line</a></td></tr>
+    <tr><td>Row-centre fit, coverage, RMS</td><td data-l="Function"><code>polyfit</code>, <code>Fit</code> in search.py</td><td data-l="Section"><a href="#fit">Fitting a curve</a></td></tr>
+    <tr><td>Candidate per line</td><td data-l="Function"><code>LaneTracker._candidate</code> in tracker.py</td><td data-l="Section"><a href="#search">Finding each line</a></td></tr>
+    <tr><td>Checks per line and per pair</td><td data-l="Function"><code>_basic_ok</code>, <code>_pair_ok</code> in tracker.py</td><td data-l="Section"><a href="#checks">Checks</a></td></tr>
+    <tr><td>Score, state, smoothing</td><td data-l="Function"><code>_score</code>, <code>update</code>, <code>Side.display_conf</code> in tracker.py</td><td data-l="Section"><a href="#state">State and score</a></td></tr>
+    <tr><td>Position and curve radius</td><td data-l="Function"><code>summary</code>, <code>_update_curvature</code> in tracker.py</td><td data-l="Section"><a href="#position">Position</a></td></tr>
+    <tr><td>Overlay, panel, gauge, diagnostics</td><td data-l="Function"><code>overlay</code>, <code>mosaic</code> in render.py</td><td data-l="Section"><a href="#hero">The video at the top</a></td></tr>
+    <tr><td>Video loop, log, summary, timeline</td><td data-l="Function"><code>main</code>, <code>summarize</code>, <code>plot_timeline</code> in run.py</td><td data-l="Section"><a href="#results">Results</a></td></tr>
+  </tbody>
+</table></div>
+
+<style>
+.more{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px}
+.more a{display:block;text-decoration:none;background:var(--panel);border-radius:8px;padding:12px 14px;font:14px/1.4 "Instrument Sans",sans-serif}
+.more a b{display:block;font-size:15px;margin-bottom:2px}.more a span{color:var(--muted)}
+</style>
+<h2 id="more">More research</h2>
+<div class="more">
+  <a href="../lidar-vehicles/"><b>One formula decides which cars a LiDAR can find</b><span>LiDAR perception</span></a>
+  <a href="../3d-reconstruction/"><b>From a handful of phone photos to a 3D point cloud</b><span>3D Computer Vision</span></a>
+  <a href="../image-compression/"><b>Gray code saves 10% on bit-planes, and SVD never beats JPEG</b><span>Image Processing</span></a>
+  <a href="../"><b>All research articles</b><span>med05g.github.io/research</span></a>
+</div>
+<p style="margin-top:40px;font-size:15px;color:var(--muted)" class="ui">Written for an optional course homework at ELTE. Libraries: OpenCV (colour conversion, morphology, perspective transform, video input and output), NumPy (least squares) and Matplotlib (timeline plots). Videos: the three sample clips of Udacity's <a href="https://github.com/udacity/CarND-Advanced-Lane-Lines">CarND-Advanced-Lane-Lines</a> repository (MIT License). Everything else is my own work: the mask design, the calibration tool, the search, the checks, the state machine, the score, the drawing and the evaluation. The figures on this page replay my program's log; the 1-D filter, the perspective warp and the checks also run live in your browser. On the forest-road clip the video player uses a fresh run of the same code, which matches the original log exactly up to frame 1020 and differs slightly after that, because of a last-digit floating-point difference at a borderline check.</p>
+<div style="height:80px"></div>
+</main>
+
+<script type="text/plain" id="code-warper"># config.py: one trapezoid per camera mounting (image pixels: top-left, top-right, bottom-right, bottom-left)
+CAMERAS = {
+    # from calibrate.py (straightest frame of each video, lines fitted in the image):
+    "project": np.float32([[587, 455], [683, 455], [1115, 680], [310, 680]]),
+    "challenge": np.float32([[584, 500], [749, 500], [1080, 690], [316, 690]]),
+    # by hand: harder_challenge_video has no straight stretch, so calibrate.py cannot be used
+    "harder": np.float32([[518, 480], [757, 480], [955, 665], [296, 665]]),
+}
+# Params.dst = [[320, 0], [960, 0], [960, 720], [320, 720]]
+
+
+# masks.py
+class Warper:
+    def __init__(self, p):
+        self.M = cv2.getPerspectiveTransform(p.src, p.dst)
+        self.Minv = cv2.getPerspectiveTransform(p.dst, p.src)
+        self.size = p.size
+        # where the car's centre line (image column 640, at the bottom of the trapezoid) lands
+        bottom = float(p.src[:, 1].max())
+        self.car_x = float(cv2.perspectiveTransform(np.float32([[[640, bottom]]]), self.M)[0, 0, 0])
+
+    def warp(self, img):
+        return cv2.warpPerspective(img, self.M, self.size, flags=cv2.INTER_LINEAR)
+
+    def unwarp(self, img):
+        return cv2.warpPerspective(img, self.Minv, self.size, flags=cv2.INTER_LINEAR)
+
+    def unwarp_points(self, pts):
+        """(N,2) bird's-eye points -> image points."""
+        return cv2.perspectiveTransform(pts.reshape(-1, 1, 2).astype(np.float32), self.Minv).reshape(-1, 2)
+
+
+# calibrate.py
+def lines_in_frame(frame, p, warper):
+    bev = warper.warp(frame)
+    m = lane_masks(bev, p)["combined"]
+    out = []
+    for lo, hi in ((0, warper.car_x + 60), (warper.car_x - 60, 1280)):
+        base = find_base(m, lo, hi)
+        if base is None:
+            return None
+        xs, ys = sliding_windows(m, base, p)
+        if len(xs) < 800:
+            return None
+        out.append((xs, ys, np.polyfit(ys, xs, 2)))
+    return out
+
+# ... in main(), after reading every 3rd of the first 300 frames:
+    for it in range(3):
+        warper = Warper(p)
+        best = None
+        for i, f in frames:
+            r = lines_in_frame(f, p, warper)
+            if r is None:
+                continue
+            bend = abs(r[0][2][0]) + abs(r[1][2][0])
+            if best is None or bend < best[0]:
+                best = (bend, i, f, r)
+        if best is None:
+            raise SystemExit("no frame with both lines found - adjust the starting trapezoid")
+        _, idx, frame, r = best
+        img_lines = []
+        for xs, ys, _ in r:
+            pts = warper.unwarp_points(np.stack([xs, ys], 1).astype(np.float32))
+            sel = (pts[:, 1] >= top) & (pts[:, 1] <= bottom)
+            img_lines.append(np.polyfit(pts[sel, 1], pts[sel, 0], 1))        # x = m*y + q
+        (ml, ql), (mr, qr) = img_lines
+        p.src = np.float32([[ml * top + ql, top], [mr * top + qr, top], [mr * bottom + qr, bottom], [ml * bottom + ql, bottom]])</script>
+<script type="text/plain" id="code-mask">def lane_masks(bev_bgr, p):
+    """Returns a dict of binary masks (uint8 0/1) and intermediate images, all in the bird's-eye view."""
+    hls = cv2.cvtColor(bev_bgr, cv2.COLOR_BGR2HLS)
+    h, l, s = hls[:, :, 0], hls[:, :, 1], hls[:, :, 2]
+    valid = (bev_bgr.sum(axis=2) > 0).astype(np.uint8)          # outside the warped image = black
+
+    # ridge (white and any bright marking): top-hat on lightness with a horizontal kernel
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (p.tophat_kernel, 1))
+    tophat = cv2.morphologyEx(l, cv2.MORPH_TOPHAT, kernel)
+    thr = max(p.ridge_thresh, p.ridge_rel * float(np.percentile(tophat, 99.7)))
+    ridge = (tophat > thr).astype(np.uint8)
+
+    # yellow paint: narrow excess in Lab-b (yellowness) + yellowish hue, or strongly saturated yellow
+    bch = cv2.cvtColor(bev_bgr, cv2.COLOR_BGR2LAB)[:, :, 2]
+    b_tophat = cv2.morphologyEx(bch, cv2.MORPH_TOPHAT, kernel)
+    hue_ok = (h >= p.yellow_h[0] - 4) & (h <= p.yellow_h[1])
+    yellow = (((b_tophat > p.yellow_b_excess) & hue_ok) |
+              (hue_ok & (s >= p.yellow_s_min) & (l >= p.yellow_l_min))).astype(np.uint8)
+
+    # Sobel x on lightness - kept only for the diagnostic comparison
+    sx = np.abs(cv2.Sobel(l, cv2.CV_32F, 1, 0, ksize=5))
+    sx = np.uint8(255 * sx / max(sx.max(), 1e-6))
+    sobel = (sx > p.sobel_thresh).astype(np.uint8)
+
+    combined = ((ridge | yellow) & valid).astype(np.uint8)
+    # remove tiny specks (noise) with an opening
+    combined = cv2.morphologyEx(combined, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    return dict(ridge=ridge & valid, yellow=yellow & valid, sobel=sobel & valid, combined=combined,
+                tophat=tophat, b_tophat=b_tophat, sobel_img=sx, ridge_thr=thr)</script>
+<script type="text/plain" id="code-search">def find_base(mask, lo, hi, expect=None, tol=None):
+    """Column histogram of the lower half; strongest peak in [lo, hi) (optionally near `expect`)."""
+    hist = mask[H // 2:, :].sum(axis=0).astype(float)
+    hist = np.convolve(hist, np.ones(21) / 21, mode="same")
+    lo, hi = int(max(lo, 0)), int(min(hi, mask.shape[1]))
+    if expect is not None and tol is not None:
+        lo, hi = int(max(lo, expect - tol)), int(min(hi, expect + tol))
+    if hi - lo < 10:
+        return None
+    seg = hist[lo:hi]
+    if seg.max() < 15:                # essentially no marking pixels in this range
+        return None
+    return lo + int(np.argmax(seg))
+
+
+def sliding_windows(mask, base, p, windows_out=None):
+    """Follow one line upwards from its base with stacked windows that re-centre on their pixels."""
+    nz_y, nz_x = mask.nonzero()
+    h = H // p.n_windows
+    x = base
+    keep = []
+    for w in range(p.n_windows):
+        y_hi = H - w * h
+        y_lo = y_hi - h
+        sel = ((nz_y >= y_lo) & (nz_y < y_hi) & (nz_x >= x - p.win_margin) & (nz_x < x + p.win_margin)).nonzero()[0]
+        if windows_out is not None:
+            windows_out.append((x - p.win_margin, y_lo, x + p.win_margin, y_hi, len(sel) >= p.win_minpix))
+        keep.append(sel)
+        if len(sel) >= p.win_minpix:
+            x = int(np.mean(nz_x[sel]))
+    idx = np.concatenate(keep) if keep else np.array([], int)
+    return nz_x[idx], nz_y[idx]
+
+
+def search_prior(mask, coef, p):
+    """Pixels within a band around last frame's curve: cheap and does not jump to other markings."""
+    nz_y, nz_x = mask.nonzero()
+    xc = np.polyval(coef, nz_y)
+    sel = np.abs(nz_x - xc) < p.prior_margin
+    return nz_x[sel], nz_y[sel]</script>
+<script type="text/plain" id="code-fit">def polyfit(xs, ys, p, method):
+    if len(xs) < p.min_pixels // 2:
+        return None
+    # Fit the per-row CENTRE of the marking, not every pixel: a 40 px wide marking would otherwise
+    # give an RMS residual of ~width/sqrt(12) = 12 px even for a perfect fit, so the residual
+    # would measure the paint width instead of how well one smooth curve explains the marking.
+    rows, inv, cnt = np.unique(ys, return_inverse=True, return_counts=True)
+    xc = np.bincount(inv, weights=xs) / cnt
+    if len(rows) < 6:
+        return None
+    coef = np.polyfit(rows, xc, 2, w=np.sqrt(cnt))
+    resid = float(np.sqrt(np.average((np.polyval(coef, rows) - xc) ** 2, weights=cnt)))
+    bands = np.histogram(ys, bins=p.n_windows, range=(0, H))[0]
+    coverage = float(np.mean(bands > 30))
+    return Fit(coef=coef, n_pixels=len(xs), coverage=coverage, resid=resid, xs=xs, ys=ys, method=method)</script>
+<script type="text/plain" id="code-checks">def _basic_ok(self, fit):
+    p = self.p
+    if fit is None:
+        return False, "no marking pixels"
+    if fit.n_pixels < p.min_pixels:
+        return False, f"too few pixels ({fit.n_pixels})"
+    if fit.coverage < p.min_coverage:
+        return False, f"short support ({fit.coverage:.0%} of height)"
+    if fit.resid > p.max_resid:
+        return False, f"poor fit ({fit.resid:.0f} px)"
+    return True, ""
+
+def _pair_ok(self, cl, cr):
+    """Two boundaries must be ordered, roughly parallel and about one lane apart."""
+    p = self.p
+    w = np.polyval(cr, Y_EVAL) - np.polyval(cl, Y_EVAL)
+    if np.any(w <= 0):
+        return False, "boundaries cross"
+    ratio = w / p.lane_px
+    if ratio.min() < p.width_range[0] or ratio.max() > p.width_range[1]:
+        return False, f"lane width {ratio.min():.2f}-{ratio.max():.2f} x nominal"
+    if (w.max() - w.min()) / w.mean() > p.max_width_spread:
+        return False, "boundaries not parallel"
+    return True, ""</script>
+<script type="text/plain" id="code-state">def _score(self, side, fit):
+    p = self.p
+    parts = dict(
+        support=min(1.0, fit.n_pixels / p.conf_pixels_full) ** 0.5,
+        coverage=min(1.0, fit.coverage / 0.5),
+        fit=float(np.exp(-(fit.resid / p.conf_resid_scale) ** 2)),
+        consistency=float(np.exp(-(deviation(fit.coef, side.coef) / p.conf_jump_scale) ** 2))
+        if side.state != "LOST" else 0.8,
+    )
+    conf = float(np.prod(list(parts.values())))
+    return conf, parts
+
+# in update(mask), after the checks: one state machine per side
+    for side, ok, why, conf, parts in ((self.left, okL, whyL, cL, pL), (self.right, okR, whyR, cR, pR)):
+        side.parts = parts
+        if ok:
+            new = side.fit.coef
+            side.coef = new if side.state == "LOST" else p.smooth_alpha * new + (1 - p.smooth_alpha) * side.coef
+            side.state, side.conf, side.age, side.reason = "DETECTED", conf, 0, ""
+        else:
+            side.reason = why
+            if side.state == "LOST":
+                continue
+            side.age += 1
+            side.state = "PREDICTED" if side.age <= p.max_predict_frames else "LOST"
+            if side.state == "LOST":
+                side.coef = None
+
+# Side.display_conf: the score shown for each state
+def display_conf(self, p):
+    if self.state == "DETECTED":
+        return self.conf
+    if self.state == "PREDICTED":
+        return self.conf * p.predict_decay ** self.age
+    return 0.0</script>
+<script type="text/plain" id="code-pos">def _update_curvature(self):
+    p = self.p
+    ks = []
+    for s in (self.left, self.right):
+        if s.state == "DETECTED":
+            a, b, _ = s.coef
+            xm = 3.7 / self.width_px          # metres per px from the measured lane width
+            am, bm = a * xm / p.ym_per_px ** 2, b * xm / p.ym_per_px
+            y = (H - 1) * p.ym_per_px
+            ks.append(2 * am / (1 + (2 * am * y + bm) ** 2) ** 1.5)
+    if ks:
+        k = float(np.mean(ks))
+        self.curv = k if self.curv is None else 0.8 * self.curv + 0.2 * k
+
+def summary(self):
+    p = self.p
+    out = dict(left=self.left.state, right=self.right.state,
+               conf_left=self.left.display_conf(p), conf_right=self.right.display_conf(p),
+               age_left=self.left.age, age_right=self.right.age,
+               why_left=self.left.reason, why_right=self.right.reason,
+               offset=None, position="lane unknown", certain=False, width_px=None, radius_m=None, turn="")
+    if self.left.state != "LOST" and self.right.state != "LOST":
+        xl, xr = self.left.x_at(H - 1), self.right.x_at(H - 1)
+        w = xr - xl
+        off = (self.car_x - (xl + xr) / 2) / w            # + = car is right of the lane centre
+        out.update(offset=float(off), width_px=float(w))
+        if abs(off) < p.centred_band:
+            pos = "centred"
+        elif abs(off) < p.near_boundary:
+            pos = "shifted " + ("right" if off > 0 else "left")
+        else:
+            pos = "close to " + ("right" if off > 0 else "left") + " boundary"
+        out["certain"] = self.left.state == "DETECTED" and self.right.state == "DETECTED"
+        out["position"] = pos
+    if self.curv is not None:
+        r = 1 / abs(self.curv) if abs(self.curv) > 1e-6 else np.inf
+        out["radius_m"] = float(r)
+        # a < 0: far parts of the line lie further left than near parts -> the road bends left
+        out["turn"] = "left" if self.curv < 0 else "right"
+    return out</script>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function fit(c){const r=c.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);const w=Math.max(1,Math.round(r.width*d)),h=Math.max(1,Math.round(r.height*d));if(c.width!==w||c.height!==h){c.width=w;c.height=h}const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);return{x,w:r.width,h:r.height,d}}
+const redraws=[], observers=[];
+const onTheme=()=>redraws.forEach(f=>{try{f()}catch(e){console.error(e)}});
+const themeObserver=new MutationObserver(onTheme);themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',onTheme);
+const watch=(el,f)=>{const ro=new ResizeObserver(()=>{try{f()}catch(e){console.error(e)}});ro.observe(el);observers.push(ro);redraws.push(f)};
+const fmt=(v,d=0)=>Number(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const minus=s=>String(s).replace(/^-/,'−');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cache={};const getJSON=u=>cache[u]||(cache[u]=fetch(u).then(r=>{if(!r.ok)throw new Error(u+' '+r.status);return r.json()}));
+const loadImg=src=>new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error(src));i.src=src});
+const unb64=s=>{const r=atob(s),u=new Uint8Array(r.length);for(let i=0;i<r.length;i++)u[i]=r.charCodeAt(i);return u.buffer};
+const rgb=h=>{h=h.replace('#','');if(h.length===3)h=h.split('').map(c=>c+c).join('');const n=parseInt(h,16);return[(n>>16)&255,(n>>8)&255,n&255]};
+const STATE=['LOST','PREDICTED','DETECTED'];
+const stVar=['--lost','--pred','--det'];
+const sw=s=>`<span class="sw" style="background:var(${stVar[s]})"></span>`;
+const pressed=(sel,fn)=>document.querySelectorAll(sel).forEach(b=>b.setAttribute('aria-pressed',fn(b)));
+const safe=(name,f)=>{try{f()}catch(e){console.error(name,e)}};
+const poly=(c,y)=>c[0]*y*y+c[1]*y+c[2];
+const font=(px,w=400)=>`${w} ${px}px "Instrument Sans",system-ui,sans-serif`;
+
+/* code blocks and KaTeX */
+document.querySelectorAll('code[data-src]').forEach(c=>{const s=$(c.dataset.src);if(s)c.textContent=s.textContent});
+function tex(){if(window.renderMathInElement){document.querySelectorAll('.tex').forEach(el=>renderMathInElement(el,{delimiters:[{left:'$$',right:'$$',display:true}],throwOnError:false}))}}
+if(window.renderMathInElement)tex();else addEventListener('load',tex);
+
+/* ================= hero: video + overlay from the log + timeline ================= */
+const hero={};
+safe('hero',()=>{
+  const hv=$('hv'),hc=$('hc'),tl=$('tlc'),read=$('hread'),btn=$('hplay'),msg=$('vmsg');
+  const START={project:100,challenge:30,harder:100};
+  const H={clip:null,f:0,D:null,pending:null,failed:false};
+  const h264=hv.canPlayType('video/mp4; codecs="avc1.640028"')!=='';
+  const vsrc=c=>h264?`video/${c}.mp4`:`video/${c}.webm`;
+  function parse(j){const n=j.n,buf=unb64(j.b);let o=0;const take=(T,len,by)=>{const a=new T(buf.slice(o,o+len*by));o+=len*by;return a};
+    return Object.assign({},j,{st:take(Uint8Array,n,1),cf:take(Uint16Array,2*n,2),co:take(Float32Array,6*n,4),off:take(Int16Array,n,2),rad:take(Uint16Array,n,2),why:take(Uint16Array,2*n,2)})}
+  const P=(M,x,y)=>{const w=M[2][0]*x+M[2][1]*y+M[2][2];return[(M[0][0]*x+M[0][1]*y+M[0][2])/w,(M[1][0]*x+M[1][1]*y+M[1][2])/w]};
+  function curve(D,f,k){const o=f*6+k*3,a=D.co[o],b=D.co[o+1],c=D.co[o+2];if(Number.isNaN(a))return null;const p=[];for(let i=0;i<40;i++){const y=719*i/39;p.push([a*y*y+b*y+c,y])}return p}
+  const path=(x,pts)=>{x.beginPath();pts.forEach(([u,v],i)=>i?x.lineTo(u,v):x.moveTo(u,v))};
+  function drawFrame(){
+    const {x,w,h}=fit(hc);x.clearRect(0,0,w,h);const D=H.D;if(!D)return;
+    if(H.failed&&H.f!==START[H.clip]){x.fillStyle='#0e0e10';x.fillRect(0,0,w,h)}
+    const f=H.f,s=w/1280,S=D.st[f],sl=S&3,sr=(S>>2)&3,both=(S>>4)&1;
+    const toI=pts=>pts.map(([X,Y])=>{const q=P(D.Minv,X,Y);return[q[0]*s,q[1]*s]});
+    const L=sl?curve(D,f,0):null,R=sr?curve(D,f,1):null;
+    if(L&&R){const li=toI(L),ri=toI(R);path(x,li.concat(ri.slice().reverse()));x.closePath();x.fillStyle=both?'rgba(10,172,35,.32)':'rgba(251,179,21,.34)';x.fill();
+      const mid=toI(L.map((p,i)=>[(p[0]+R[i][0])/2,p[1]]));x.setLineDash([Math.max(4,9*s),Math.max(5,12*s)]);x.strokeStyle='rgba(150,240,150,.9)';x.lineWidth=Math.max(1.5,2*s);path(x,mid);x.stroke();x.setLineDash([])}
+    x.lineCap='round';x.lineJoin='round';
+    for(const [pts,st,col] of [[L,sl,'#2f7dff'],[R,sr,'#ff3b30']]){if(!pts)continue;path(x,toI(pts));
+      if(st===2){x.setLineDash([]);x.lineWidth=Math.max(3,8*s);x.globalAlpha=1}else{const d=Math.max(7,16*s);x.setLineDash([d,d*0.9]);x.lineWidth=Math.max(2.5,5*s);x.globalAlpha=.62}
+      x.strokeStyle=col;x.stroke();x.globalAlpha=1;x.setLineDash([])}
+    const cx=w/2;x.strokeStyle='#fff';x.fillStyle='#fff';x.lineWidth=Math.max(2,3*s);x.beginPath();x.moveTo(cx,h-70*s);x.lineTo(cx,h-32*s);x.stroke();x.beginPath();x.arc(cx,h-75*s,Math.max(3,7*s),0,7);x.fill();
+    const gw=320*s,gx=cx-gw/2,gy=h-20*s;x.fillStyle='rgba(20,20,22,.85)';x.fillRect(gx,gy-Math.max(3,6*s),gw,Math.max(6,12*s));
+    x.lineWidth=Math.max(2,3*s);x.strokeStyle='#2f7dff';x.beginPath();x.moveTo(gx,gy-10*s);x.lineTo(gx,gy+10*s);x.stroke();x.strokeStyle='#ff3b30';x.beginPath();x.moveTo(gx+gw,gy-10*s);x.lineTo(gx+gw,gy+10*s);x.stroke();
+    x.strokeStyle='rgba(150,240,150,.9)';x.lineWidth=1;x.beginPath();x.moveTo(cx,gy-8*s);x.lineTo(cx,gy+8*s);x.stroke();
+    const o=D.off[f];if(o!==-32768){const px=Math.max(gx,Math.min(gx+gw,cx+o/10000*gw));x.fillStyle=both?'#fff':'#a8a8a8';x.beginPath();x.arc(px,gy,Math.max(3,7*s),0,7);x.fill()}
+  }
+  const PAD=50;
+  function drawTL(){
+    const {x,w,h}=fit(tl);x.clearRect(0,0,w,h);const D=H.D;if(!D)return;const n=D.n,W=w-PAD-6,X=i=>PAD+W*i/n;
+    x.font=font(12);x.textBaseline='middle';x.fillStyle=css('--muted');
+    const rows=[[2,15,'Left',0],[21,15,'Right',2]];
+    for(const [y,hh,lab,sh] of rows){x.fillStyle=css('--muted');x.fillText(lab,0,y+hh/2);let i=0;while(i<n){const s=(D.st[i]>>sh)&3;let j=i+1;while(j<n&&((D.st[j]>>sh)&3)===s)j++;x.fillStyle=css(stVar[s]);x.fillRect(X(i),y,Math.max(X(j)-X(i),.75),hh);i=j}}
+    const oy=44,oh=44,mid=oy+oh/2,sc=v=>mid-Math.max(-1,Math.min(1,v/0.3))*oh/2;
+    x.fillStyle=css('--muted');x.textAlign='left';x.fillText('Offset',0,mid);
+    x.strokeStyle=css('--rule');x.lineWidth=1;for(const v of [0.25,-0.25]){x.beginPath();x.moveTo(PAD,sc(v));x.lineTo(PAD+W,sc(v));x.stroke()}
+    x.strokeStyle=css('--muted');x.beginPath();x.moveTo(PAD,mid);x.lineTo(PAD+W,mid);x.stroke();
+    x.strokeStyle=css('--ink');x.lineWidth=1.5;x.lineJoin='round';x.beginPath();let pen=false;
+    for(let i=0;i<n;i++){const o=D.off[i];if(o===-32768){pen=false;continue}const yy=sc(o/10000);if(pen)x.lineTo(X(i+.5),yy);else x.moveTo(X(i+.5),yy);pen=true}x.stroke();
+    x.fillStyle=css('--muted');x.font=font(10);x.textAlign='right';x.fillText('+25 %',PAD-5,sc(.25));x.fillText('−25 %',PAD-5,sc(-.25));x.font=font(11);
+    const dur=n/D.fps;x.textAlign='center';x.textBaseline='top';for(let t=0;t<=dur;t+=10){const xx=X(t*D.fps);x.fillRect(xx,oy+oh+2,1,4);x.fillText(t+' s',Math.min(Math.max(xx,PAD+10),w-14),oy+oh+8)}
+    x.textAlign='left';
+    const px=X(H.f+.5);x.fillStyle=css('--ink');x.fillRect(px-1,0,2,oy+oh+2);x.beginPath();x.moveTo(px-5,0);x.lineTo(px+5,0);x.lineTo(px,6);x.fill();
+  }
+  function age(D,f,sh){let a=0;for(let i=f;i>=0&&((D.st[i]>>sh)&3)===1;i--)a++;return a}
+  function readout(){
+    const D=H.D;if(!D)return;const f=H.f,S=D.st[f],both=(S>>4)&1;
+    const side=(name,k)=>{const st=(S>>(2*k))&3,c=D.cf[2*f+k]/1000,why=D.reasons[D.why[2*f+k]];let t=`<b>${name}</b> ${sw(st)}${STATE[st]}`;
+      if(st===2)t+=`, score ${c.toFixed(2)}`;else if(st===1){const a=age(D,f,2*k);t+=` for ${a} frame${a>1?'s':''}, score ${c.toFixed(2)}`}
+      if(st!==2&&why)t+=`. Why: ${esc(why)}`;return t};
+    const o=D.off[f];let pos='<b>Position</b> lane unknown';
+    if(o!==-32768){const v=o/10000,a=Math.abs(v);const cls=a<0.10?'centred':a<0.25?`shifted ${v>0?'right':'left'}`:`close to the ${v>0?'right':'left'} line`;pos=`<b>Position</b> ${cls}, ${v>0?'+':v<0?'−':''}${Math.abs(Math.round(v*100))} % of the lane width${both?'':' (uncertain)'}`}
+    const r=D.rad[f],right=(S>>5)&1;let cur='';if(r)cur=` · <b>Curve</b> ${r>3000?'nearly straight (over 3 km)':`≈ ${fmt(r)} m, bends ${right?'right':'left'}`} (approx.)`;
+    read.innerHTML=`Frame ${f} of ${D.n} · ${(f/D.fps).toFixed(2)} s<br>${side('Left',0)}<br>${side('Right',1)}<br>${pos}${cur}`;
+  }
+  function paint(){drawFrame();drawTL();readout()}
+  function seek(f){if(!H.D)return;H.f=Math.max(0,Math.min(H.D.n-1,Math.round(f)));if(hv.readyState>=1)hv.currentTime=(H.f+.25)/H.D.fps;else H.pending=H.f;paint()}
+  async function setClip(clip,f){
+    const target=f==null?START[clip]:f;
+    if(H.clip!==clip){hv.pause();H.clip=clip;H.failed=false;msg.textContent='';pressed('#clips .chip',b=>b.dataset.clip===clip);read.textContent='Loading the log…';
+      try{H.D=parse(await getJSON(`data/hero_${clip}.json`))}catch(e){read.textContent='Could not load the log for this clip.';return}
+      if(H.clip!==clip)return;
+      hv.poster=target===START[clip]?`img/poster_${clip}.jpg`:'';H.pending=target;hv.src=vsrc(clip);hv.load()}
+    seek(target)}
+  hero.setClip=setClip;
+  function vfc(now,meta){if(!H.D)return;H.f=Math.min(H.D.n-1,Math.max(0,Math.round(meta.mediaTime*H.D.fps)));paint();if(!hv.paused&&!hv.ended)hv.requestVideoFrameCallback(vfc)}
+  let raf=0;function poll(){if(hv.paused||hv.ended){raf=0;return}H.f=Math.min(H.D.n-1,Math.floor(hv.currentTime*H.D.fps+1e-3));paint();raf=requestAnimationFrame(poll)}
+  hv.addEventListener('play',()=>{btn.textContent='Pause';btn.setAttribute('aria-label','Pause');if('requestVideoFrameCallback' in hv)hv.requestVideoFrameCallback(vfc);else if(!raf)raf=requestAnimationFrame(poll)});
+  hv.addEventListener('pause',()=>{btn.textContent='Play';btn.setAttribute('aria-label','Play')});
+  hv.addEventListener('ended',()=>{btn.textContent='Play';if(H.D){H.f=H.D.n-1;paint()}});
+  hv.addEventListener('loadedmetadata',()=>{if(H.pending!=null&&H.D){hv.currentTime=(H.pending+.25)/H.D.fps;H.pending=null}});
+  hv.addEventListener('error',()=>{if(!hv.getAttribute('src'))return;H.failed=true;msg.textContent='This browser cannot play the video. The drawing and the strip still replay the log.';paint()});
+  btn.addEventListener('click',()=>{if(!H.D)return;if(hv.paused){if(H.f>=H.D.n-1)seek(0);const p=hv.play();if(p)p.catch(()=>{})}else hv.pause()});
+  document.querySelectorAll('#clips .chip').forEach(b=>b.addEventListener('click',()=>setClip(b.dataset.clip)));
+  document.querySelectorAll('[data-m]').forEach(b=>b.addEventListener('click',()=>{const [c,f]=b.dataset.m.split(':');hv.pause();setClip(c,+f)}));
+  const tlFrame=e=>{const r=tl.getBoundingClientRect();return (e.clientX-r.left-PAD)/(r.width-PAD-6)*H.D.n-.5};
+  let scrub=false;
+  tl.addEventListener('pointerdown',e=>{if(!H.D)return;scrub=true;tl.setPointerCapture(e.pointerId);hv.pause();seek(tlFrame(e))});
+  tl.addEventListener('pointermove',e=>{if(scrub)seek(tlFrame(e))});
+  const stop=()=>{scrub=false};tl.addEventListener('pointerup',stop);tl.addEventListener('pointercancel',stop);
+  tl.addEventListener('keydown',e=>{const k={ArrowLeft:-1,ArrowRight:1,PageUp:-25,PageDown:25,Home:-1e6,End:1e6}[e.key];if(k&&H.D){e.preventDefault();hv.pause();seek(H.f+k)}});
+  watch(hc,drawFrame);watch(tl,()=>{drawTL();readout()});
+  setClip('project');
+});
+
+/* ================= bird's-eye view: drag the trapezoid ================= */
+safe('bev',()=>{
+  const cv=$('bvsrc'),cb=$('bvtop'),read=$('bvread');
+  const B={cam:'project',pts:null,img:{},px:{},cfg:null,drag:-1,raf:0};
+  const off=document.createElement('canvas');
+  function solveH(from,to){const A=[],b=[];for(let i=0;i<4;i++){const [x,y]=from[i],[u,v]=to[i];A.push([x,y,1,0,0,0,-u*x,-u*y]);b.push(u);A.push([0,0,0,x,y,1,-v*x,-v*y]);b.push(v)}
+    for(let c=0;c<8;c++){let p=c;for(let r=c+1;r<8;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];[b[c],b[p]]=[b[p],b[c]];const piv=A[c][c];if(Math.abs(piv)<1e-9)return null;
+      for(let r=0;r<8;r++){if(r===c)continue;const k=A[r][c]/piv;if(!k)continue;for(let q=c;q<8;q++)A[r][q]-=k*A[c][q];b[r]-=k*b[c]}}
+    const h=b.map((v,i)=>v/A[i][i]);return[[h[0],h[1],h[2]],[h[3],h[4],h[5]],[h[6],h[7],1]]}
+  function set(which){const other=B.cam==='project'?'challenge':'project';B.pts=B.cfg[which==='own'?B.cam:other].src.map(p=>p.slice());draw()}
+  function draw(){
+    if(!B.pts)return;const im=B.img[B.cam];
+    const L=fit(cv),x=L.x,s=L.w/1280;x.clearRect(0,0,L.w,L.h);x.drawImage(im,0,0,L.w,L.h);
+    const q=B.pts.map(([a,b])=>[a*s,b*s]);
+    x.lineJoin='round';for(const [col,lw] of [['rgba(0,0,0,.55)',4],['#ffffff',2]]){x.strokeStyle=col;x.lineWidth=lw;x.beginPath();q.forEach(([a,b],i)=>i?x.lineTo(a,b):x.moveTo(a,b));x.closePath();x.stroke()}
+    q.forEach(([a,b],i)=>{x.beginPath();x.arc(a,b,B.drag===i?9:7,0,7);x.fillStyle='#fff';x.fill();x.lineWidth=2;x.strokeStyle='rgba(0,0,0,.6)';x.stroke()});
+    const T=fit(cb),y=T.x;y.clearRect(0,0,T.w,T.h);
+    const Hm=solveH([[320,0],[960,0],[960,720],[320,720]],B.pts);
+    if(Hm){const ow=Math.max(160,Math.min(480,Math.round(T.w))),oh=Math.round(ow*9/16);if(off.width!==ow||off.height!==oh){off.width=ow;off.height=oh}
+      const ox=off.getContext('2d'),out=ox.createImageData(ow,oh),od=out.data,src=B.px[B.cam],sd=src.data,sW=src.width,sH=src.height,sc=sW/1280,k=1280/ow;
+      for(let j=0;j<oh;j++){const Y=(j+.5)*k;for(let i=0;i<ow;i++){const X=(i+.5)*k,w=Hm[2][0]*X+Hm[2][1]*Y+Hm[2][2],o=(j*ow+i)*4;od[o+3]=255;if(w<=1e-6)continue;
+        const u=(Hm[0][0]*X+Hm[0][1]*Y+Hm[0][2])/w*sc-.5,v=(Hm[1][0]*X+Hm[1][1]*Y+Hm[1][2])/w*sc-.5;if(u<0||v<0||u>=sW-1||v>=sH-1)continue;
+        const u0=u|0,v0=v|0,fu=u-u0,fv=v-v0,p=(v0*sW+u0)*4,p2=p+sW*4;
+        for(let c=0;c<3;c++)od[o+c]=(sd[p+c]*(1-fu)+sd[p+4+c]*fu)*(1-fv)+(sd[p2+c]*(1-fu)+sd[p2+4+c]*fu)*fv}}
+      ox.putImageData(out,0,0);y.imageSmoothingEnabled=true;y.drawImage(off,0,0,T.w,T.h);
+      y.strokeStyle='rgba(255,255,255,.75)';y.lineWidth=1.5;y.setLineDash([6,6]);for(const g of [320,960]){const gx=g/1280*T.w;y.beginPath();y.moveTo(gx,0);y.lineTo(gx,T.h);y.stroke()}y.setLineDash([])}
+    else{y.fillStyle='#0e0e10';y.fillRect(0,0,T.w,T.h)}
+    const [tl,tr,br,bl]=B.pts.map(p=>p.map(Math.round)),tw=tr[0]-tl[0],bw=br[0]-bl[0];
+    read.innerHTML=`Top edge: row ${tl[1]} to ${tr[1]}, x ${tl[0]} to ${tr[0]} (${tw} px wide). Bottom edge: x ${bl[0]} to ${br[0]} (${bw} px wide).<br>`+
+      (tw>0&&bw>0?`In the top view both become 640 px wide: the far end is stretched <b>${(640/tw).toFixed(1)}×</b>, the near end ${(640/bw).toFixed(2)}×.`:'The corners are crossed, so this is not a usable transform.');
+  }
+  const pt=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*1280,(e.clientY-r.top)/r.height*720]};
+  cv.addEventListener('pointerdown',e=>{if(!B.pts)return;const [px,py]=pt(e),r=cv.getBoundingClientRect(),s=r.width/1280;let best=-1,bd=30;B.pts.forEach(([a,b],i)=>{const d=Math.hypot(a-px,b-py)*s;if(d<bd){bd=d;best=i}});if(best<0)return;B.drag=best;cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing';draw()});
+  cv.addEventListener('pointermove',e=>{if(B.drag<0)return;const [px,py]=pt(e);B.pts[B.drag]=[Math.max(0,Math.min(1279,px)),Math.max(0,Math.min(719,py))];if(!B.raf)B.raf=requestAnimationFrame(()=>{B.raf=0;draw()})});
+  const end=()=>{if(B.drag<0)return;B.drag=-1;cv.style.cursor='';draw()};cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+  document.querySelectorAll('[data-bcam]').forEach(b=>b.addEventListener('click',()=>{if(!B.cfg)return;B.cam=b.dataset.bcam;pressed('[data-bcam]',x=>x===b);set('own')}));
+  $('bvown').addEventListener('click',()=>B.cfg&&set('own'));$('bvother').addEventListener('click',()=>B.cfg&&set('other'));
+  getJSON('data/bev.json').then(async cfg=>{B.cfg=cfg;for(const c of ['project','challenge']){const im=await loadImg(`img/road_${c}.jpg`);B.img[c]=im;const oc=document.createElement('canvas');oc.width=im.naturalWidth;oc.height=im.naturalHeight;const o=oc.getContext('2d');o.drawImage(im,0,0);B.px[c]=o.getImageData(0,0,oc.width,oc.height)}set('own')}).catch(()=>{read.textContent='Could not load the road images.'});
+  watch(cv,draw);
+});
+
+/* ================= one row: top-hat versus Sobel ================= */
+safe('row',()=>{
+  const c=$('rowc'),read=$('rowread'),kin=$('rowk'),kout=$('rowko');let R=null,strip=null,ch='L';
+  const X0=240,X1=1100,FEAT=[[296,342,'yellow line','yellow'],[364,392,'crack','crack'],[918,958,'white dash','dash'],[968,1036,'tar seam','seam']];
+  function opening(sig,k){const n=sig.length,r=k>>1,e=new Float32Array(n),o=new Float32Array(n);
+    for(let i=0;i<n;i++){let m=1e9;const a=Math.max(0,i-r),b=Math.min(n-1,i+r);for(let j=a;j<=b;j++)if(sig[j]<m)m=sig[j];e[i]=m}
+    for(let i=0;i<n;i++){let m=-1e9;const a=Math.max(0,i-r),b=Math.min(n-1,i+r);for(let j=a;j<=b;j++)if(e[j]>m)m=e[j];o[i]=m}return o}
+  const segs=(a,thr)=>{const out=[];let s=-1;for(let i=0;i<=a.length;i++){const on=i<a.length&&a[i]>thr;if(on&&s<0)s=i;if(!on&&s>=0){out.push([s,i-1]);s=-1}}return out};
+  const name=([a,b])=>{const f=FEAT.find(([p,q])=>a<=q&&b>=p);return f?f[2]:'elsewhere'};
+  const list=ss=>ss.length?ss.map(([a,b])=>`${a===b?a:a+'–'+b} (${name([a,b])})`).join(', '):'nowhere';
+  function draw(){
+    if(!R)return;const k=+kin.value;kout.value=k+' px';
+    const sig=ch==='L'?R.L:R.b,thr=ch==='L'?R.ridge_thr:12,op=opening(sig,k),th=sig.map((v,i)=>v-op[i]);
+    const {x,w,h}=fit(c);x.clearRect(0,0,w,h);const l=8,r=w-8,X=v=>l+(v-X0)/(X1-X0)*(r-l);
+    const ink=css('--ink'),mut=css('--muted'),rule=css('--rule');
+    const small=w<560;x.font=font(small?11:12);x.textBaseline='alphabetic';x.textAlign='center';x.fillStyle=mut;
+    FEAT.forEach(([a,b,t,ts],i)=>{const lab=small?ts:t;x.fillText(lab,Math.max(l+22,Math.min(r-22,X((a+b)/2))),(small&&i%2?26:13))});
+    const sy=small?32:20,sh=Math.round(h*0.12);x.drawImage(strip,X0,0,X1-X0,strip.naturalHeight,l,sy,r-l,sh);
+    x.strokeStyle='rgba(255,255,255,.9)';x.lineWidth=1;x.beginPath();x.moveTo(l,sy+sh/2);x.lineTo(r,sy+sh/2);x.stroke();
+    const gap=12,top=sy+sh+gap,avail=h-top-18-2*gap,h1=avail*0.36,h2=avail*0.31,h3=avail*0.33;
+    const panel=(y0,hh,lo,hi,label)=>{const Y=v=>y0+hh-(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo)*hh;x.strokeStyle=rule;x.lineWidth=1;x.beginPath();x.moveTo(l,y0+hh+.5);x.lineTo(r,y0+hh+.5);x.stroke();x.textAlign='left';x.fillStyle=mut;x.font=font(12);x.fillText(label,l+2,y0+11);return Y};
+    const line=(Y,arr,col,lw)=>{x.strokeStyle=col;x.lineWidth=lw;x.lineJoin='round';x.beginPath();for(let i=X0;i<=X1;i++){const yy=Y(arr[i]);i===X0?x.moveTo(X(i),yy):x.lineTo(X(i),yy)}x.stroke()};
+    const bars=(ss,y,col)=>{x.fillStyle=col;ss.forEach(([a,b])=>{if(b<X0||a>X1)return;x.fillRect(X(Math.max(a,X0)),y,Math.max(3,X(b+1)-X(a)),5)})};
+    const lo1=ch==='L'?40:112,hi1=ch==='L'?230:182;
+    const Y1=panel(top,h1,lo1,hi1,ch==='L'?'Lightness L and its opening':'Yellowness b and its opening');
+    line(Y1,op,mut,2.2);line(Y1,sig,ink,1.3);
+    const t0=top+h1+gap,hi2=ch==='L'?90:50,Y2=panel(t0,h2,0,hi2,`Top-hat T = signal − opening (threshold ${fmt(thr)})`);
+    x.fillStyle=ink;x.globalAlpha=.16;x.beginPath();x.moveTo(X(X0),Y2(0));for(let i=X0;i<=X1;i++)x.lineTo(X(i),Y2(th[i]));x.lineTo(X(X1),Y2(0));x.fill();x.globalAlpha=1;line(Y2,th,ink,1.3);
+    x.strokeStyle=mut;x.setLineDash([]);x.lineWidth=1;x.beginPath();x.moveTo(l,Y2(thr));x.lineTo(r,Y2(thr));x.stroke();
+    const sT=segs(th,thr);bars(sT,t0+h2-5,ink);
+    const t3=t0+h2+gap,Y3=panel(t3,h3,0,255,'Sobel x on lightness (threshold 35, not used)');
+    line(Y3,R.sobel,mut,1.2);x.strokeStyle=mut;x.beginPath();x.moveTo(l,Y3(35));x.lineTo(r,Y3(35));x.stroke();
+    const sS=segs(R.sobel,35);bars(sS,t3+h3-5,mut);
+    x.fillStyle=mut;x.font=font(11);x.textAlign='center';x.textBaseline='top';for(let v=300;v<=1100;v+=small?200:100){x.fillRect(X(v),h-17,1,4);x.fillText(v,Math.min(r-14,X(v)),h-12)}
+    x.textAlign='left';
+    read.innerHTML=`Window ${k} px. Top-hat of ${ch==='L'?'lightness':'yellowness b'} above ${fmt(thr)}: x = ${list(sT)}.<br>Sobel x above 35: ${list(sS)}.`;
+  }
+  kin.addEventListener('input',draw);
+  document.querySelectorAll('[data-ch]').forEach(b=>b.addEventListener('click',()=>{ch=b.dataset.ch;pressed('[data-ch]',x=>x===b);draw()}));
+  Promise.all([getJSON('data/row.json'),loadImg('img/row_strip.jpg')]).then(([r,im])=>{R=r;strip=im;draw()}).catch(()=>{read.textContent='Could not load the row.'});
+  watch(c,draw);
+});
+
+/* ================= wipe: Sobel versus top-hat on the whole top view ================= */
+safe('wipe',()=>{
+  const box=$('wipe'),a=$('wa'),b=$('wb'),bar=$('wbar'),rng=$('wpos'),out=$('wposo'),read=$('wread');let fr=280,pos=50;
+  const TXT={280:'On the light/dark step in the middle of the lane (top-view x = 585 to 640), Sobel marks <b>1,675</b> pixels and the mask <b>0</b>.',
+             30:'Along the tar seam (x = 975 to 1060, above the dash) Sobel marks <b>2,355</b> pixels and the mask <b>0</b>. Along the crack beside the yellow line (x = 360 to 400) it is <b>2,731</b> against <b>5</b>.'};
+  function set(p){pos=Math.max(0,Math.min(100,p));b.style.clipPath=`inset(0 0 0 ${pos}%)`;bar.style.left=pos+'%';rng.value=pos;out.value=Math.round(pos)+' %'}
+  function frame(f){fr=f;a.src=`img/c${f}_sobel.jpg`;b.src=`img/c${f}_tophat.jpg`;read.innerHTML=TXT[f]}
+  let drag=false;const at=e=>{const r=box.getBoundingClientRect();set((e.clientX-r.left)/r.width*100)};
+  box.addEventListener('pointerdown',e=>{drag=true;box.setPointerCapture(e.pointerId);at(e)});box.addEventListener('pointermove',e=>{if(drag)at(e)});
+  box.addEventListener('pointerup',()=>drag=false);box.addEventListener('pointercancel',()=>drag=false);
+  box.addEventListener('keydown',e=>{const k={ArrowLeft:-5,ArrowRight:5}[e.key];if(k){e.preventDefault();set(pos+k)}});
+  rng.addEventListener('input',()=>set(+rng.value));
+  document.querySelectorAll('[data-wf]').forEach(btn=>btn.addEventListener('click',()=>{frame(+btn.dataset.wf);pressed('[data-wf]',x=>x===btn)}));
+  frame(280);set(62);
+});
+
+/* ================= histogram and sliding windows ================= */
+const P100=getJSON('data/p100.json');
+safe('windows',()=>{
+  const cm=$('wm'),ch=$('wh'),read=$('wread2'),bn=$('wnext'),br=$('wrun'),bz=$('wreset'),bp=$('wprior');
+  const S={k:9,prior:false,D:null,m2:null,timer:0};const off=document.createElement('canvas');off.width=640;off.height=360;
+  function draw(){
+    const D=S.D;if(!D||!S.m2)return;const {x,w,h}=fit(cm);x.clearRect(0,0,w,h);
+    const ink=rgb(css('--ink')),cl=rgb(css('--cL')),cr=rgb(css('--cR'));const ox=off.getContext('2d'),img=ox.createImageData(640,360),d=img.data;
+    const inWin=(side,X,Y)=>{const ws=D[side].windows;for(let i=0;i<S.k&&i<ws.length;i++){const q=ws[i];if(X>=q[0]&&X<q[2]&&Y>=q[1]&&Y<q[3])return true}return false};
+    const inBand=(side,X,Y)=>Math.abs(X-poly(D[side].prior_coef,Y))<D.prior_margin;
+    for(let j=0;j<360;j++)for(let i=0;i<640;i++){if(!S.m2[j*640+i])continue;const X=2*i+.5,Y=2*j+.5,o=(j*640+i)*4;let c=ink,a=110;
+      const L=S.prior?inBand('l',X,Y):inWin('l',X,Y),R=S.prior?inBand('r',X,Y):inWin('r',X,Y);if(L){c=cl;a=255}else if(R){c=cr;a=255}
+      d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=a}
+    ox.putImageData(img,0,0);x.imageSmoothingEnabled=true;x.drawImage(off,0,0,w,h);const s=w/1280;
+    const curveP=(c,col,lw)=>{x.strokeStyle=col;x.lineWidth=lw;x.beginPath();for(let y=0;y<=719;y+=8){const xx=poly(c,y)*s;y?x.lineTo(xx,y*s):x.moveTo(xx,y*s)}x.stroke()};
+    if(S.prior){for(const [side,col] of [['l','--cL'],['r','--cR']]){const c=D[side].prior_coef;x.fillStyle=css(col);x.globalAlpha=.12;x.beginPath();for(let y=0;y<=720;y+=8)x.lineTo((poly(c,y)-70)*s,y*s);for(let y=720;y>=0;y-=8)x.lineTo((poly(c,y)+70)*s,y*s);x.fill();x.globalAlpha=1;
+        x.setLineDash([4,4]);curveP(c,css(col),1.2);x.setLineDash([]);curveP(D[side].cand.coef,css('--ink'),2)}}
+    else{for(const [side,col] of [['l','--cL'],['r','--cR']]){D[side].windows.slice(0,S.k).forEach(q=>{x.strokeStyle=css(col);x.lineWidth=2;x.setLineDash(q[4]?[]:[5,4]);x.strokeRect(q[0]*s,q[1]*s,(q[2]-q[0])*s,(q[3]-q[1])*s)});x.setLineDash([]);if(S.k>=9)curveP(D[side].coef,css('--ink'),2)}}
+    x.fillStyle=css('--ink');x.fillRect(D.car_x*s-1,h-14,2,14);
+    // histogram
+    const G=fit(ch),y=G.x,W=G.w,HH=G.h;y.clearRect(0,0,W,HH);const mx=Math.max(...D.hist),base=HH-30,top=8,sc=v=>base-v/mx*(base-top);
+    y.fillStyle=css('--ink');y.globalAlpha=.18;y.beginPath();y.moveTo(0,base);D.hist.forEach((v,i)=>y.lineTo((i+.5)/1280*W,sc(v)));y.lineTo(W,base);y.fill();y.globalAlpha=1;
+    y.strokeStyle=css('--ink');y.lineWidth=1.3;y.beginPath();D.hist.forEach((v,i)=>i?y.lineTo((i+.5)/1280*W,sc(v)):y.moveTo(.5/1280*W,sc(v)));y.stroke();
+    const rng=(a,b,yy,col)=>{y.strokeStyle=css(col);y.lineWidth=2;y.beginPath();y.moveTo(a/1280*W,yy);y.lineTo(b/1280*W,yy);y.stroke()};
+    rng(0,D.car_x+60,base+8,'--cL');rng(D.car_x-60,1280,base+14,'--cR');
+    y.fillStyle=css('--muted');y.font=font(11);y.textBaseline='top';y.textAlign='center';y.fillText('car',D.car_x/1280*W,base+17);
+    for(const [side,col] of [['l','--cL'],['r','--cR']]){const bx=D[side].base/1280*W;y.fillStyle=css(col);y.fillRect(bx-1,top,2,base-top);y.fillStyle=css('--muted');y.textAlign=side==='l'?'left':'right';y.fillText(`start x = ${D[side].base}`,bx+(side==='l'?5:-5),top)}
+    y.textAlign='left';
+    // readout
+    let t;
+    if(S.prior)t=`Next frame: no histogram, no windows. Only the pixels within ±70 px of the last curve count: <b>${fmt(D.l.prior_n)}</b> for the left line and <b>${fmt(D.r.prior_n)}</b> for the right line.`;
+    else if(S.k===0)t=`The histogram of the lower half has its strongest peaks at x = ${D.l.base} (left of the car) and x = ${D.r.base} (right of it). These are where the windows start.`;
+    else if(S.k<9){const i=S.k-1,wl=D.l.windows[i],wr=D.r.windows[i],nx=(ws,i)=>i+1<ws.length?(ws[i+1][0]+ws[i+1][2])/2:null;
+      const one=(lab,q,n)=>`${lab}: <b>${fmt(q[5])}</b> pixels, ${q[4]?`so the next window moves to x = ${n}`:`fewer than 40, so the next window keeps x = ${n}`}`;
+      t=`Window ${S.k} of 9 (rows ${wl[1]} to ${wl[3]-1}). ${one('Left',wl,nx(D.l.windows,i))}. ${one('Right',wr,nx(D.r.windows,i))}.`}
+    else t=`All 9 windows done: <b>${fmt(D.l.n)}</b> pixels for the left line and <b>${fmt(D.r.n)}</b> for the right line; the curves are the fits from the next section. Press <i>Run</i> to watch the search from the start.`;
+    read.innerHTML=t;bn.disabled=S.prior;br.disabled=S.prior;
+  }
+  function step(){S.k=S.k>=9?1:S.k+1;draw()}
+  bn.addEventListener('click',()=>{clearInterval(S.timer);step()});
+  br.addEventListener('click',()=>{clearInterval(S.timer);S.k=0;if(reduce){S.k=9;draw();return}draw();S.timer=setInterval(()=>{step();if(S.k>=9)clearInterval(S.timer)},380)});
+  bz.addEventListener('click',()=>{clearInterval(S.timer);S.k=0;S.prior=false;bp.setAttribute('aria-pressed',false);draw()});
+  bp.addEventListener('click',()=>{clearInterval(S.timer);S.prior=!S.prior;bp.setAttribute('aria-pressed',S.prior);draw()});
+  Promise.all([P100,loadImg('img/p100_mask.png')]).then(([D,im])=>{S.D=D;const oc=document.createElement('canvas');oc.width=1280;oc.height=720;const o=oc.getContext('2d');o.drawImage(im,0,0);const id=o.getImageData(0,0,1280,720).data;
+    S.m2=new Uint8Array(640*360);for(let j=0;j<720;j++)for(let i=0;i<1280;i++)if(id[(j*1280+i)*4]>127)S.m2[(j>>1)*640+(i>>1)]=1;draw()}).catch(()=>{read.textContent='Could not load the mask.'});
+  watch(cm,draw);
+});
+
+/* ================= the fit: two ways to measure the error ================= */
+safe('fit',()=>{
+  const c=$('fitc'),read=$('fitread');const F={side:'l',mode:'all',D:null};
+  function solve3(A,b){A=A.map(r=>r.slice());b=b.slice();for(let i=0;i<3;i++){let p=i;for(let r=i+1;r<3;r++)if(Math.abs(A[r][i])>Math.abs(A[p][i]))p=r;[A[i],A[p]]=[A[p],A[i]];[b[i],b[p]]=[b[p],b[i]];for(let r=0;r<3;r++){if(r===i)continue;const k=A[r][i]/A[i][i];for(let q=i;q<3;q++)A[r][q]-=k*A[i][q];b[r]-=k*b[i]}}return b.map((v,i)=>v/A[i][i])}
+  function analyse(s){ // weighted least squares on t = y/720; the same normal equations for both methods
+    const S=[0,0,0,0,0],T=[0,0,0];s.rows.forEach((y,i)=>{const t=y/720,n=s.cnt[i],sx=s.sx[i];let tp=1;for(let k=0;k<5;k++){S[k]+=n*tp;if(k<3)T[k]+=sx*tp;tp*=t}});
+    const [c0,c1,c2]=solve3([[S[0],S[1],S[2]],[S[1],S[2],S[3]],[S[2],S[3],S[4]]],T);const p=y=>c0+c1*(y/720)+c2*(y/720)**2;
+    let all=0,cen=0,N=0;s.rows.forEach((y,i)=>{const q=p(y),n=s.cnt[i],xc=s.sx[i]/n;all+=s.sxx[i]-2*q*s.sx[i]+n*q*q;cen+=n*(xc-q)**2;N+=n});
+    return {p,coef:[c2/720/720,c1/720,c0],all:Math.sqrt(all/N),cen:Math.sqrt(cen/N),N}}
+  function draw(){
+    if(!F.D)return;const s=F.D[F.side],A=analyse(s);const {x,w,h}=fit(c);x.clearRect(0,0,w,h);
+    const l=44,r=w-14,t=14,b=h-34,R=48,X=v=>l+(v+R)/(2*R)*(r-l),Y=y=>t+y/719*(b-t);
+    x.strokeStyle=css('--rule');x.lineWidth=1;for(const v of [-40,-20,20,40]){x.beginPath();x.moveTo(X(v),t);x.lineTo(X(v),b);x.stroke()}
+    x.fillStyle=css('--ink');const bh=Math.max(1,(b-t)/719+.6);
+    x.globalAlpha=F.mode==='all'?.32:.13;s.rows.forEach((y,i)=>{const q=A.p(y),ru=s.runs[i];for(let k=0;k<ru.length;k+=2){const a=X(Math.max(-R,ru[k]-q-.5)),b=X(Math.min(R,ru[k+1]-q+.5));if(b>a)x.fillRect(a,Y(y),Math.max(1,b-a),bh)}});x.globalAlpha=1;
+    const col=css(F.side==='l'?'--cL':'--cR');
+    if(F.mode==='row'){x.fillStyle=col;s.rows.forEach((y,i)=>{const q=A.p(y),xc=s.sx[i]/s.cnt[i];x.fillRect(X(xc-q)-1,Y(y)-.5,2.2,Math.max(1.2,bh))})}
+    x.strokeStyle=css('--ink');x.lineWidth=2;x.beginPath();x.moveTo(X(0),t);x.lineTo(X(0),b);x.stroke();
+    const rms=F.mode==='all'?A.all:A.cen;x.strokeStyle=col;x.lineWidth=1.5;for(const v of [-rms,rms]){x.beginPath();x.moveTo(X(v),t);x.lineTo(X(v),b);x.stroke()}
+    x.fillStyle=css('--muted');x.font=font(11);x.textAlign='center';x.textBaseline='top';for(const v of [-40,-20,0,20,40])x.fillText((v>0?'+':v<0?'−':'')+Math.abs(v),X(v),b+5);
+    x.fillText('distance from the fitted curve (px)',(l+r)/2,b+19);x.save();x.translate(12,(t+b)/2);x.rotate(-Math.PI/2);x.fillText('row y (0 = far end)',0,-4);x.restore();
+    x.textAlign='right';x.textBaseline='middle';x.fillText('0',l-6,Y(0));x.fillText('719',l-6,Y(719));x.textAlign='left';
+    const width=Math.sqrt(Math.max(0,A.all**2-A.cen**2))*Math.sqrt(12);
+    read.innerHTML=`${fmt(A.N)} pixels in ${s.rows.length} rows. The curve is the same either way: x = ${A.coef[0].toExponential(2)}·y² + ${A.coef[1].toFixed(3)}·y + ${A.coef[2].toFixed(1)}.<br>`+
+      (F.mode==='all'?`Every pixel: <b>RMS ${A.all.toFixed(1)} px</b>. Most of that is the paint itself: a stripe w pixels wide spreads by w/√12, and here that means w ≈ ${Math.round(width)} px.`:
+       `Row centres: <b>RMS ${A.cen.toFixed(1)} px</b>, the real wobble of the line around the curve. Fit score exp(−(rms/15)²) = ${Math.exp(-((A.cen/15)**2)).toFixed(2)}, against ${Math.exp(-((A.all/15)**2)).toFixed(2)} with the every-pixel RMS.`);
+  }
+  document.querySelectorAll('[data-fm]').forEach(b=>b.addEventListener('click',()=>{F.mode=b.dataset.fm;pressed('[data-fm]',x=>x===b);draw()}));
+  document.querySelectorAll('[data-fs]').forEach(b=>b.addEventListener('click',()=>{F.side=b.dataset.fs;pressed('[data-fs]',x=>x===b);draw()}));
+  P100.then(D=>{F.D=D;draw()}).catch(()=>{read.textContent='Could not load the pixels.'});
+  watch(c,draw);
+});
+
+/* ================= pair checks ================= */
+safe('pair',()=>{
+  const c=$('pairc'),read=$('pairread'),ss=$('pairs'),sw2=$('pairw'),so=$('pairso'),swo=$('pairwo');let D=null,img=null;
+  const YE=Array.from({length:12},(_,i)=>i*719/11);
+  function check(cl,cr){const w=YE.map(y=>poly(cr,y)-poly(cl,y)),r=w.map(v=>v/600),mn=Math.min(...r),mx=Math.max(...r),mean=w.reduce((a,b)=>a+b,0)/12,sp=(Math.max(...w)-Math.min(...w))/mean;
+    const order=w.every(v=>v>0),width=mn>=0.65&&mx<=1.35,par=sp<=0.30;
+    const why=!order?'boundaries cross':!width?`lane width ${mn.toFixed(2)}-${mx.toFixed(2)} x nominal`:!par?'boundaries not parallel':'';return{w,r,mn,mx,sp,order,width,par,why}}
+  function right(){const sh=+ss.value,swg=+sw2.value,a0=D.r.cand.coef;return[a0[0]+swg/719/719,a0[1]-2*swg/719,a0[2]+sh+swg]}
+  function draw(){
+    so.value=(+ss.value>0?'+':'')+ss.value+' px';swo.value=(+sw2.value>0?'+':'')+sw2.value+' px';if(!D||!img)return;
+    const {x,w,h}=fit(c);x.clearRect(0,0,w,h);x.drawImage(img,0,0,w,h);const s=w/1280,cl=D.l.cand.coef,cr=right(),K=check(cl,cr);
+    YE.forEach((y,i)=>{const a=poly(cl,y)*s,b=poly(cr,y)*s,bad=K.r[i]<0.65||K.r[i]>1.35||K.w[i]<=0;x.strokeStyle=bad?'#fbb315':'rgba(255,255,255,.85)';x.lineWidth=bad?3:1.5;x.beginPath();x.moveTo(a,y*s);x.lineTo(b,y*s);x.stroke()});
+    const cur=(co,col)=>{x.strokeStyle=col;x.lineWidth=4;x.lineCap='round';x.beginPath();for(let y=0;y<=719;y+=6){const xx=poly(co,y)*s;y?x.lineTo(xx,y*s):x.moveTo(xx,y*s)}x.stroke()};
+    cur(cl,'#2f7dff');cur(cr,'#ff3b30');
+    const mark=ok=>ok?'<span class="ok">✓</span>':'<span class="no">✗</span>';
+    read.innerHTML=`${mark(K.order)} Ordered: the right line is right of the left one at all 12 rows<br>${mark(K.width)} Width ${K.mn.toFixed(2)} to ${K.mx.toFixed(2)} × 600 px (allowed 0.65 to 1.35)<br>${mark(K.par)} Spread ${K.sp.toFixed(2)} (allowed 0.30)<br><b>${K.why?`Rejected: “${esc(K.why)}”`:'The pair is accepted.'}</b>`;
+  }
+  ss.addEventListener('input',draw);sw2.addEventListener('input',draw);
+  document.querySelectorAll('[data-pp]').forEach(b=>b.addEventListener('click',()=>{const [a,q]=b.dataset.pp.split(',');ss.value=a;sw2.value=q;draw()}));
+  Promise.all([P100,loadImg('img/p100_bev.jpg')]).then(([d,im])=>{D=d;img=im;draw()}).catch(()=>{read.textContent='Could not load the frame.'});
+  watch(c,draw);
+});
+
+/* ================= spread over the highway clip ================= */
+safe('spread',()=>{
+  const c=$('spc'),read=$('spread');let D=null,hover=-1;
+  const summary=()=>{const v=D.spread,t=i=>i/D.fps,pick=(a,b)=>v.filter((s,i)=>s!=null&&t(i)>=a&&t(i)<b).sort((p,q)=>p-q),med=a=>a[a.length>>1];
+    const early=pick(0,30),late=pick(30,99),over=v.filter(s=>s!=null&&s>0.30).length;
+    return `Median ${med(early).toFixed(2)} before 30 s and ${med(late).toFixed(2)} after. ${over} of ${v.length} frames above 0.30. Move over the chart to read single frames.`};
+  function draw(){
+    if(!D)return;const {x,w,h}=fit(c);x.clearRect(0,0,w,h);const n=D.spread.length,l=40,r=w-12,t=12,b=h-28,X=i=>l+i/(n-1)*(r-l),Y=v=>b-Math.min(v,0.36)/0.36*(b-t);
+    x.strokeStyle=css('--rule');x.lineWidth=1;x.fillStyle=css('--muted');x.font=font(11);x.textAlign='right';x.textBaseline='middle';
+    for(const v of [0,0.1,0.2,0.3]){x.beginPath();x.moveTo(l,Y(v));x.lineTo(r,Y(v));x.stroke();x.fillText(v.toFixed(1),l-6,Y(v))}
+    x.textAlign='center';x.textBaseline='top';for(let s=0;s<=50;s+=10){x.fillText(s+' s',X(s*D.fps),b+6)}
+    x.strokeStyle=css('--cR');x.lineWidth=1.5;x.beginPath();x.moveTo(l,Y(0.30));x.lineTo(r,Y(0.30));x.stroke();x.fillStyle=css('--muted');x.textAlign='right';x.textBaseline='bottom';x.fillText('limit 0.30',r,Y(0.30)-3);
+    x.strokeStyle=css('--ink');x.lineWidth=1.3;x.lineJoin='round';x.beginPath();let pen=false;D.spread.forEach((v,i)=>{if(v==null){pen=false;return}pen?x.lineTo(X(i),Y(v)):x.moveTo(X(i),Y(v));pen=true});x.stroke();
+    if(hover>=0){const v=D.spread[hover];x.strokeStyle=css('--muted');x.lineWidth=1;x.beginPath();x.moveTo(X(hover),t);x.lineTo(X(hover),b);x.stroke();if(v!=null){x.fillStyle=css('--ink');x.beginPath();x.arc(X(hover),Y(v),4,0,7);x.fill();x.strokeStyle=css('--bg');x.lineWidth=2;x.stroke()}}
+  }
+  function show(i){hover=i;draw();if(i<0){read.innerHTML=summary();return}const v=D.spread[i],st=D.state[i],wr=D.wratio[i];
+    read.innerHTML=`Frame ${i} · ${(i/D.fps).toFixed(2)} s · spread <b>${v==null?'none':v.toFixed(3)}</b>${wr?`, width ${wr[0].toFixed(2)} to ${wr[1].toFixed(2)} × nominal`:''} · left ${sw(st[0])}${STATE[st[0]]}, right ${sw(st[1])}${STATE[st[1]]}`}
+  const at=e=>{const r=c.getBoundingClientRect();return Math.max(0,Math.min(D.spread.length-1,Math.round((e.clientX-r.left-40)/(r.width-52)*(D.spread.length-1))))};
+  c.addEventListener('pointermove',e=>{if(D)show(at(e))});c.addEventListener('pointerdown',e=>{if(D)show(at(e))});c.addEventListener('pointerleave',()=>{if(D)show(-1)});
+  getJSON('data/spread.json').then(d=>{D=d;show(-1)}).catch(()=>{read.textContent='Could not load the data.'});
+  watch(c,draw);
+});
+
+/* ================= score ================= */
+safe('score',()=>{
+  const I={n:$('sn'),cv:$('scv'),r:$('sr'),d:$('sd')},read=$('sread');let preset=null;
+  const PRE=[
+    {name:'Highway, solid yellow line',src:'Highway frame 100, left line',n:29860,cov:9,r:2.24,d:0.9,hist:true},
+    {name:'Highway, dashed white line',src:'Highway frame 100, right line',n:9082,cov:9,r:3.57,d:1.8,hist:true},
+    {name:'Light concrete',src:'Highway frame 560, right line',n:3279,cov:5,r:8.95,d:61.1,hist:true},
+    {name:'Forest road, glare',src:'Forest road frame 300, right line',n:23615,cov:4,r:11.39,d:42.4,hist:true},
+    {name:'Under the bridge',src:'Seam-and-bridge frame 130, left line',n:2002,cov:2,r:12.82,d:368.6,hist:true}];
+  $('spre').innerHTML=PRE.map((p,i)=>`<button data-sp="${i}">${p.name}</button>`).join('');
+  function calc(){
+    const n=preset?preset.n:+I.n.value,cov=+I.cv.value/9,r=+I.r.value,d=preset?preset.d:+I.d.value;
+    const f={support:Math.sqrt(Math.min(1,n/1500)),coverage:Math.min(1,cov/0.5),fit:Math.exp(-((r/15)**2)),consistency:Math.exp(-((d/40)**2))};const s=f.support*f.coverage*f.fit*f.consistency;
+    $('sno').value=fmt(n);$('scvo').value=`${I.cv.value} of 9`;$('sro').value=r.toFixed(1)+' px';$('sdo').value=fmt(d,1)+' px';
+    const put=(k,v)=>{$('sb'+k).style.width=(v*100).toFixed(1)+'%';$('sv'+k).textContent=v.toFixed(2)};put('n',f.support);put('c',f.coverage);put('r',f.fit);put('d',f.consistency);
+    const bt=$('sbt');bt.style.width=(s*100).toFixed(1)+'%';$('svt').textContent=s.toFixed(2);
+    let why='';if(n<250)why=`too few pixels (${fmt(n)})`;else if(cov<0.22)why=`short support (${Math.round(cov*100)}% of height)`;else if(r>25)why=`poor fit (${Math.round(r)} px)`;else if(s<0.30)why=`low confidence (${s.toFixed(2)})`;
+    bt.style.background=why?css('--lost'):css('--det');
+    read.innerHTML=(preset?`<b>${preset.src}</b>, from the log. `:'')+(why?`${sw(0)}Rejected: “${esc(why)}”.`:`${sw(2)}Accepted with score ${s.toFixed(2)}.`)+(n>3000?` (${fmt(n)} pixels is far above 1,500, so support is full.)`:'');
+  }
+  for(const k in I)I[k].addEventListener('input',()=>{if(preset&&(k==='n'||k==='d'))preset=null;else if(preset)preset=Object.assign({},preset,{src:preset.src+' (changed)'});calc()});
+  document.querySelectorAll('[data-sp]').forEach(b=>b.addEventListener('click',()=>{const p=PRE[+b.dataset.sp];preset=Object.assign({},p);I.n.value=Math.min(3000,p.n);I.cv.value=p.cov;I.r.value=p.r;I.d.value=Math.min(150,p.d);calc()}));
+  redraws.push(calc);preset=Object.assign({},PRE[0]);I.n.value=3000;I.cv.value=9;I.r.value=2.24;I.d.value=0.9;calc();
+});
+
+/* ================= under the bridge ================= */
+safe('bridge',()=>{
+  const c=$('brc'),read=$('brread');let Z=null,hover=-1;
+  const NOTE=[[129,'shadow'],[141,'left LOST'],[150,'found again']];
+  function draw(){
+    if(!Z)return;const {x,w,h}=fit(c);x.clearRect(0,0,w,h);const n=Z.length,f0=Z[0][0],l=48,r=w-10,X=f=>l+(f-f0)/(n-1)*(r-l),cw=(r-l)/(n-1);
+    const lanes=[['Left',1,3,20],['Right',2,4,20+(h-60)/2+6]],lh=(h-60)/2-6;
+    x.font=font(12);x.textBaseline='middle';
+    lanes.forEach(([lab,si,ci,y0])=>{x.fillStyle=css('--muted');x.textAlign='left';x.fillText(lab,0,y0+lh/2);
+      x.globalAlpha=.28;let i0=0;while(i0<n){let j=i0+1;while(j<n&&Z[j][si]===Z[i0][si])j++;x.fillStyle=css(stVar[Z[i0][si]]);const a=Math.max(l,X(Z[i0][0])-cw/2),b=Math.min(r,X(Z[j-1][0])+cw/2);x.fillRect(a,y0,b-a,lh);i0=j}x.globalAlpha=1;
+      const Y=v=>y0+lh-v*lh;x.strokeStyle=css('--rule');x.lineWidth=1;x.beginPath();x.moveTo(l,Y(0.30));x.lineTo(r,Y(0.30));x.stroke();
+      x.strokeStyle=css('--ink');x.lineWidth=1.6;x.beginPath();Z.forEach((z,i)=>{const yy=Y(z[ci]);i?x.lineTo(X(z[0]),yy):x.moveTo(X(z[0]),yy)});x.stroke();
+      Z.forEach(z=>{x.fillStyle=css('--ink');x.beginPath();x.arc(X(z[0]),Y(z[ci]),2.2,0,7);x.fill()})});
+    x.fillStyle=css('--muted');x.font=font(11);x.textAlign='center';x.textBaseline='top';
+    const small=w<560;for(let f=115;f<=165;f+=small?25:10){x.fillRect(X(f),h-34,1,4);x.fillText(small?`${(f/29.97).toFixed(1)} s`:`${f} · ${(f/29.97).toFixed(1)} s`,Math.min(r-30,Math.max(l+30,X(f))),h-28)}
+    x.textBaseline='bottom';NOTE.forEach(([f,t],i)=>{x.fillStyle=css('--ink');x.fillRect(X(f)-.5,14,1,6);x.fillStyle=css('--muted');const tx=small?['shadow','LOST','back'][i]:t;x.textAlign=small&&i===1?'right':small&&i===2?'left':'center';x.fillText(tx,X(f)+(small&&i===1?-3:small&&i===2?3:0),13)});x.textAlign='center';
+    if(hover>=0){x.strokeStyle=css('--ink');x.lineWidth=1;x.beginPath();x.moveTo(X(Z[hover][0]),16);x.lineTo(X(Z[hover][0]),h-36);x.stroke()}
+  }
+  function show(i){hover=i;draw();const z=Z[i];const one=(lab,st,cf,why)=>`<b>${lab}</b> ${sw(st)}${STATE[st]}, shown score ${cf.toFixed(3)}${why?`. Why: ${esc(why)}`:''}`;
+    read.innerHTML=`Frame ${z[0]} · ${(z[0]/29.97).toFixed(2)} s<br>${one('Left',z[1],z[3],z[5])}<br>${one('Right',z[2],z[4],z[6])}<br><b>Position</b> ${esc(z[7])}${z[8]!==''?`, ${minus((+z[8]*100).toFixed(0))} % of the lane width`:''}`}
+  const at=e=>{const r=c.getBoundingClientRect();return Math.max(0,Math.min(Z.length-1,Math.round((e.clientX-r.left-48)/(r.width-58)*(Z.length-1))))};
+  c.addEventListener('pointermove',e=>{if(Z)show(at(e))});c.addEventListener('pointerdown',e=>{if(Z)show(at(e))});
+  $('brwatch').addEventListener('click',()=>{if(!hero.setClip)return;const f=hover>=0?Z[hover][0]:129;hero.setClip('challenge',f);$('hero').scrollIntoView({behavior:reduce?'auto':'smooth'})});
+  getJSON('data/bridge.json').then(z=>{Z=z;show(28)}).catch(()=>{read.textContent='Could not load the log.'});
+  watch(c,draw);
+});
+
+/* ================= position ================= */
+safe('position',()=>{
+  const sv=$('poss'),sl=$('poso'),so=$('posoo'),c=$('offc'),read=$('posread');let O=null;
+  function drawLane(){
+    const W=sv.clientWidth,Hh=sv.clientHeight;if(!W)return;const v=+sl.value/100;so.value=(v>0?'+':v<0?'−':'')+Math.abs(+sl.value).toFixed(1)+' %';
+    const lw=Math.min(W-40,560),L=(W-lw)/2,m=lw/3.7,cx=L+lw/2,carW=1.8*m,carC=cx+v*3.7*m;
+    const zone=(a,b,col,op)=>`<rect x="${cx+a*lw}" y="22" width="${(b-a)*lw}" height="${Hh-52}" fill="var(${col})" opacity="${op}"/>`;
+    let s='';[[-0.5,-0.25,'--ink',.13],[-0.25,-0.1,'--ink',.06],[0.1,0.25,'--ink',.06],[0.25,0.5,'--ink',.13]].forEach(z=>s+=zone(...z));
+    s+=`<line x1="${L}" y1="14" x2="${L}" y2="${Hh-22}" stroke="var(--cL)" stroke-width="4"/><line x1="${L+lw}" y1="14" x2="${L+lw}" y2="${Hh-22}" stroke="var(--cR)" stroke-width="4"/>`;
+    s+=`<line x1="${cx}" y1="22" x2="${cx}" y2="${Hh-30}" stroke="var(--muted)" stroke-width="1"/>`;
+    const ch=Math.min(Hh-70,4.5*m);s+=`<rect x="${carC-carW/2}" y="${(Hh-8-ch)/2}" width="${carW}" height="${ch}" rx="${Math.min(12,carW/5)}" fill="var(--bg)" fill-opacity=".82" stroke="var(--ink)" stroke-width="2"/><line x1="${carC}" y1="${(Hh-8-ch)/2+8}" x2="${carC}" y2="${(Hh-8+ch)/2-8}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+    const lab=(x,t)=>`<text x="${x}" y="${Hh-8}" text-anchor="middle" font-family="Instrument Sans,sans-serif" font-size="11" fill="var(--muted)">${t}</text>`;
+    const narrow=W<520;s+=lab(cx,'centred');s+=lab(cx-0.175*lw,narrow?'shifted':'shifted left');s+=lab(cx+0.175*lw,narrow?'shifted':'shifted right');if(!narrow){s+=lab(cx-0.375*lw,'close to line');s+=lab(cx+0.375*lw,'close to line')}
+    s+=`<text x="${cx}" y="13" text-anchor="middle" font-family="Instrument Sans,sans-serif" font-size="11" fill="var(--muted)">lane 3.7 m · car 1.8 m</text>`;
+    sv.setAttribute('viewBox',`0 0 ${W} ${Hh}`);sv.innerHTML=s;
+    const a=Math.abs(v),cls=a<0.10?'centred':a<0.25?`shifted ${v>0?'right':'left'}`:`close to the ${v>0?'right':'left'} line`,gl=1.85+v*3.7-0.9,gr=1.85-v*3.7-0.9;
+    read.innerHTML=`Offset ${so.value}: the car's centre is ${fmt(Math.abs(v*3.7),2)} m ${v<0?'left':'right'} of the lane centre, so <b>${cls}</b>. Gap to the left line ${gl<0?'none (over the line)':fmt(gl,2)+' m'}, to the right line ${gr<0?'none (over the line)':fmt(gr,2)+' m'}.`+
+      (O?`<br>Measured means: highway ${minus(fmt(O.project.mean,1))} %, seam and bridge ${minus(fmt(O.challenge.mean,1))} %, forest road ${minus(fmt(O.harder.mean,1))} %.`:'');
+  }
+  function drawHist(){
+    if(!O)return;const {x,w,h}=fit(c);x.clearRect(0,0,w,h);const l=118,r=w-10,X=v=>l+(v+50)/100*(r-l),rows=[['project','Highway'],['challenge','Seam and bridge'],['harder','Forest road']],rh=(h-26)/3;
+    const small=w<520;x.font=font(12);x.textBaseline='middle';
+    for(const [v,lo,op] of [[-50,-25,.13],[-25,-10,.06],[10,25,.06],[25,50,.13]]){x.fillStyle=css('--ink');x.globalAlpha=op;x.fillRect(X(v),0,X(lo)-X(v),h-24)}x.globalAlpha=1;
+    rows.forEach(([k,lab],i)=>{const y0=i*rh,d=O[k],mx=Math.max(...d.counts);x.fillStyle=css('--muted');x.textAlign='left';x.fillText(small?lab.split(' ')[0]:lab,0,y0+rh/2);
+      x.fillStyle=css('--ink');d.counts.forEach((cnt,j)=>{if(!cnt)return;const bh=cnt/mx*(rh-10);x.fillRect(X(-50+j)+.5,y0+rh-4-bh,Math.max(1,X(-49+j)-X(-50+j)-1),bh)});
+      x.fillStyle=css('--ink');x.fillRect(X(d.mean)-1,y0+2,2,rh-6);x.beginPath();x.moveTo(X(d.mean)-5,y0+1);x.lineTo(X(d.mean)+5,y0+1);x.lineTo(X(d.mean),y0+7);x.fill();
+      x.strokeStyle=css('--rule');x.lineWidth=1;x.beginPath();x.moveTo(l,y0+rh-3.5);x.lineTo(r,y0+rh-3.5);x.stroke()});
+    x.fillStyle=css('--muted');x.font=font(11);x.textAlign='center';x.textBaseline='top';for(const v of [-50,-25,-10,0,10,25,50]){if(small&&Math.abs(v)===10)continue;x.fillText((v>0?'+':v<0?'−':'')+Math.abs(v)+' %',Math.max(l+16,Math.min(r-16,X(v))),h-16)}
+  }
+  sl.addEventListener('input',drawLane);
+  getJSON('data/offsets.json').then(o=>{O=o;drawLane();drawHist()}).catch(()=>{read.textContent='Could not load the offsets.'});
+  watch(sv,drawLane);watch(c,drawHist);drawLane();
+});
+}
+</script>
+</body>
+</html>
