@@ -721,7 +721,7 @@ def complete(box, s, L=4.2, W=1.75):
 
 <p style="margin-top:18px">The points factor uses the spacing formula from section 2 twice, vertically and horizontally, for a nominal visible car surface of <i>W</i><sub>vis</sub> = 2.5&nbsp;m by <i>H</i><sub>vis</sub> = 1.1&nbsp;m:</p>
 <div class="tex">$$\begin{aligned} N_{\text{exp}}(R) &\approx \frac{W_{\text{vis}}}{R\,\tan\Delta\varphi}\cdot\frac{H_{\text{vis}}}{R\,\tan\Delta\theta}\\ s_{\text{points}} &= \operatorname{clip}\Big(\frac{N/N_{\text{exp}} - 0.04}{0.26},\ 0,\ 1\Big)\end{aligned}$$</div>
-p>Several factors have a floor (points 0.35, edge 0.4, map 0.15), so weak evidence lowers the confidence without zeroing it; only failed size checks can push it to 0. The floor also explains why a car seen only from the rear can never score more than 0.6.</p>
+<p>Several factors have a floor (points 0.35, edge 0.4, map 0.15), so weak evidence lowers the confidence without zeroing it; only failed size checks can push it to 0. The floor also explains why a car seen only from the rear can never score more than 0.6.</p>
 
 <style>
 #cffig{height:clamp(280px,40vw,380px);touch-action:pan-y}
