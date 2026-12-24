@@ -121,6 +121,7 @@ h1{font-size:clamp(36px,6vw,54px);line-height:1.04;margin:0 0 16px;letter-spacin
   <div><span>Data</span>nuScenes mini, Velodyne HDL-32E LiDAR</div>
   <div><span>Method</span>Python, NumPy, SciPy; no neural network</div>
   <div><span>Published</span>December 2026</div>
+  <div><span>Code</span><a href="https://github.com/MED05G/lidar-vehicle-detection">GitHub repository</a></div>
 </div>
 <nav class="toc" aria-label="Contents">
   <b>Contents</b>
@@ -1163,12 +1164,12 @@ def motion(self, tr, s):
 <p>The next steps would be a learned detector such as PointPillars for the hard shapes, the camera to tell barriers and people from cars, several motion-compensated sweeps stacked together for distant objects, and a radar for a directly measured radial speed.</p>
 
 <h2 id="code">Code map: which function does what</h2>
-<p>Everything runs from <code>run.py</code>. With nuScenes mini in a folder (it needs <code>v1.0-mini/</code>, <code>samples/</code>, <code>sweeps/</code> and <code>maps/</code>), and without any dataset for the simulated runs:</p>
-<pre>pip install numpy scipy matplotlib opencv-python imageio pillow
+<p>The full code is on GitHub: <a href="https://github.com/MED05G/lidar-vehicle-detection">MED05G/lidar-vehicle-detection</a>. Everything runs from <code>run.py</code>. With nuScenes mini in a folder (it needs <code>v1.0-mini/</code>, <code>samples/</code>, <code>sweeps/</code> and <code>maps/</code>), and without any dataset for the simulated runs:</p>
+<pre>pip install -r requirements.txt
 
 # real data
 python run.py --data ~/nuscenes-mini --list
-python run.py --data ~/nuscenes-mini --scene scene-0655 --num 200 --camera --gt --out outputs/scene-0655
+python run.py --data ~/nuscenes-mini --scene scene-0655 --camera --gt --out outputs/scene-0655
 python cases.py --data ~/nuscenes-mini --out outputs/cases
 
 # simulated 32-beam LiDAR, no dataset needed
@@ -1208,7 +1209,7 @@ python experiments.py --out outputs/experiments</pre>
   <a href="../image-compression/"><b>Gray code saves 10% on bit-planes, and SVD never beats JPEG</b><span>Image Processing</span></a>
   <a href="../"><b>All research articles</b><span>med05g.github.io/research</span></a>
 </div>
-<p style="margin-top:40px;font-size:15px;color:var(--muted)" class="ui">Written for a course homework at ELTE. Data: <a href="https://www.nuscenes.org/">nuScenes</a> mini (Caesar et al., <i>nuScenes: A multimodal dataset for autonomous driving</i>, CVPR 2020), licensed CC BY-NC-SA 4.0; the camera images and LiDAR renderings shown here are derived from it and shared under the same licence. L-shape fitting after Zhang, Xu, Rajkumar, Mertz and Dolan, <i>Efficient L-Shape Fitting for Vehicle Detection Using Laser Scanners</i>, IEEE IV 2017. Sensor figures from the Velodyne HDL-32E datasheet. Libraries are used only for generic maths and drawing: NumPy, SciPy (KD-tree, connected components, Hungarian assignment), OpenCV, Matplotlib and imageio. The nuScenes reader, ground models, clustering, box fitting, confidence model, tracker, evaluation, simulator and all visualisations are my own code; figures marked “simulated” show my Python code run on that simulator, and two of them recompute in your browser with JavaScript ports of my clustering rule, simulator and box fitting.</p>
+<p style="margin-top:40px;font-size:15px;color:var(--muted)" class="ui">Written for a course homework at ELTE. Data: <a href="https://www.nuscenes.org/">nuScenes</a> mini (Caesar et al., <i>nuScenes: A multimodal dataset for autonomous driving</i>, CVPR 2020), licensed CC BY-NC-SA 4.0; the camera images and LiDAR renderings shown here are derived from it and shared under the same licence. L-shape fitting after Zhang, Xu, Dong and Dolan, <i>Efficient L-Shape Fitting for Vehicle Detection Using Laser Scanners</i>, IEEE IV 2017. Sensor figures from the Velodyne HDL-32E datasheet. Libraries are used only for generic maths and drawing: NumPy, SciPy (KD-tree, connected components, Hungarian assignment), OpenCV, Matplotlib and Pillow. The nuScenes reader, ground models, clustering, box fitting, confidence model, tracker, evaluation, simulator and all visualisations are my own code; figures marked “simulated” show my Python code run on that simulator, and two of them recompute in your browser with JavaScript ports of my clustering rule, simulator and box fitting.</p>
 <div style="height:80px"></div>
 </main>
 
